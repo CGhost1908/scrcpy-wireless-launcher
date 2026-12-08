@@ -949,8 +949,8 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Hide Notif", "Shift+N", "__KEY__:%+n"),
                 Tuple.Create("Vol +", "Alt+↑", "input keyevent 24"),
                 Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
-                Tuple.Create("Sleep", "Alt+O", "input keyevent 223"),
-                Tuple.Create("Wake", "Shift+O", "input keyevent 224"),
+                Tuple.Create("Screen Off", "Alt+O", "__KEY__:%o"),
+                Tuple.Create("Screen On", "Shift+O", "__KEY__:%+o"),
                 Tuple.Create("Fullscreen", "Alt+F", "__KEY__:%f"),
                 Tuple.Create("Rotate", "Alt+R", "__KEY__:%r"),
                 Tuple.Create("1:1 Pixel", "Alt+G", "__KEY__:%g"),
@@ -961,7 +961,6 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Reset Vid", "Shift+R", "__KEY__:%+r")
             };
 
-            int y = 34;
             int colW = 120;
             for (int idx = 0; idx < actions.Length; idx++)
             {
