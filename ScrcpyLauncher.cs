@@ -958,7 +958,7 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
                 Tuple.Create("Screen Off", "Alt+O", "__KEY__:%o"),
                 Tuple.Create("Screen On", "Shift+O", "__KEY__:%+o"),
-                Tuple.Create("Rotate", "Alt+R", "__KEY__:%r")
+                Tuple.Create("Rotate", "ADB", "__ROTATE__")
             };
 
             for (int idx = 0; idx < actions.Length; idx++)
@@ -1141,6 +1141,24 @@ namespace ScrcpyWirelessLauncher
         private async Task ExecuteActionAsync(string cmd)
         {
             IntPtr hwnd = GetScrcpyHandle();
+            if (cmd == "__ROTATE__")
+            {
+                if (!string.IsNullOrEmpty(_serial))
+                {
+                    await Task.Run(() =>
+                    {
+                        int code;
+                        string cur = AdbHelper.RunProcess(_adbPath, "-s \"" + _serial + "\" shell settings get system user_rotation", 2000, out code).Trim();
+                        string next = (cur == "1") ? "0" : "1";
+                        AdbHelper.RunProcess(_adbPath, "-s \"" + _serial + "\" shell settings put system accelerometer_rotation 0", 2000, out code);
+                        AdbHelper.RunProcess(_adbPath, "-s \"" + _serial + "\" shell settings put system user_rotation " + next, 2000, out code);
+                    });
+                }
+                if (hwnd != IntPtr.Zero)
+                    SetForegroundWindow(hwnd);
+                return;
+            }
+
             if (cmd.StartsWith("__KEY__:"))
             {
                 string keys = cmd.Substring("__KEY__:".Length);
