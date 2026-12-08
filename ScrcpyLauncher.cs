@@ -884,8 +884,8 @@ namespace ScrcpyWirelessLauncher
         private readonly Button _btnExpandTab;
         private bool _expanded = true;
 
-        private const int ExpandedWidth = 264;
-        private const int ExpandedHeight = 358;
+        private const int ExpandedWidth = 188;
+        private const int ExpandedHeight = 330;
         private const int CollapsedWidth = 34;
         private const int CollapsedHeight = 34;
 
@@ -954,45 +954,31 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Back", "Alt+B", "input keyevent 4"),
                 Tuple.Create("Recents", "Alt+S", "input keyevent 187"),
                 Tuple.Create("Power", "Alt+P", "input keyevent 26"),
-                Tuple.Create("Notif", "Alt+N", "cmd statusbar expand-notifications"),
-                Tuple.Create("Hide Notif", "Shift+N", "__KEY__:%+n"),
                 Tuple.Create("Vol +", "Alt+↑", "input keyevent 24"),
                 Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
                 Tuple.Create("Screen Off", "Alt+O", "__KEY__:%o"),
                 Tuple.Create("Screen On", "Shift+O", "__KEY__:%+o"),
-                Tuple.Create("Fullscreen", "Alt+F", "__KEY__:%f"),
-                Tuple.Create("Rotate", "Alt+R", "__KEY__:%r"),
-                Tuple.Create("1:1 Pixel", "Alt+G", "__KEY__:%g"),
-                Tuple.Create("No Borders", "Alt+W", "__KEY__:%w"),
-                Tuple.Create("View Left", "Alt+←", "__KEY__:%{LEFT}"),
-                Tuple.Create("View Right", "Alt+→", "__KEY__:%{RIGHT}"),
-                Tuple.Create("Pause", "Alt+Z", "__KEY__:%z"),
-                Tuple.Create("Reset Vid", "Shift+R", "__KEY__:%+r")
+                Tuple.Create("Rotate", "Alt+R", "__KEY__:%r")
             };
 
-            int colW = 120;
             for (int idx = 0; idx < actions.Length; idx++)
             {
                 int iconIndex = idx;
                 string labelText = actions[idx].Item1;
                 string hintText = actions[idx].Item2;
                 string cmd = actions[idx].Item3;
-                int col = idx % 2;
-                int row = idx / 2;
-                int bx = 8 + col * (colW + 8);
-                int by = 34 + row * 32;
                 var btn = new Button
                 {
-                    Text = labelText + " (" + hintText + ")",
+                    Text = labelText + "  [" + hintText + "]",
                     UseMnemonic = false,
-                    Location = new Point(bx, by),
-                    Size = new Size(colW, 28),
+                    Location = new Point(8, 34 + idx * 32),
+                    Size = new Size(ExpandedWidth - 16, 28),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = Color.FromArgb(28, 28, 34),
                     ForeColor = Color.FromArgb(244, 244, 245),
-                    Font = new Font("Segoe UI", 7.6f),
+                    Font = new Font("Segoe UI", 8.2f),
                     TextAlign = ContentAlignment.MiddleLeft,
-                    Padding = new Padding(22, 0, 0, 0),
+                    Padding = new Padding(26, 0, 0, 0),
                     Cursor = Cursors.Hand
                 };
                 btn.FlatAppearance.BorderSize = 1;
@@ -1001,15 +987,6 @@ namespace ScrcpyWirelessLauncher
                 btn.Click += async (s, e) => await ExecuteActionAsync(cmd);
                 _contentPanel.Controls.Add(btn);
             }
-            var lblHintFoot = new Label
-            {
-                Text = "Ctrl+Drag: Zoom • Alt+Shift+Z: Unpause • Alt+C/V: Copy/Paste",
-                Font = new Font("Segoe UI", 7.3f),
-                ForeColor = Color.FromArgb(140, 140, 152),
-                Location = new Point(8, 326),
-                Size = new Size(ExpandedWidth - 16, 26)
-            };
-            _contentPanel.Controls.Add(lblHintFoot);
 
             _btnExpandTab = new Button
             {
@@ -1059,7 +1036,7 @@ namespace ScrcpyWirelessLauncher
             {
                 pen.StartCap = LineCap.Round;
                 pen.EndCap = LineCap.Round;
-                int x = 6, y = 8;
+                int x = 9, y = 8;
                 switch (idx)
                 {
                     case 0: // Home
@@ -1077,60 +1054,28 @@ namespace ScrcpyWirelessLauncher
                         g.DrawArc(pen, x + 1, y + 1, 10, 10, -55, 290);
                         g.DrawLine(pen, x + 6, y, x + 6, y + 5);
                         break;
-                    case 4: // Notifications
-                    case 5: // Hide Notif
-                        g.DrawArc(pen, x + 2, y + 1, 8, 9, 180, 180);
-                        g.DrawLine(pen, x + 1, y + 9, x + 11, y + 9);
-                        g.DrawLine(pen, x + 5, y + 11, x + 7, y + 11);
-                        if (idx == 5) g.DrawLine(pen, x + 1, y + 1, x + 11, y + 11);
-                        break;
-                    case 6: // Vol +
+                    case 4: // Vol +
                         g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 4, y + 4), new Point(x + 7, y + 1), new Point(x + 7, y + 11), new Point(x + 4, y + 8), new Point(x + 1, y + 8), new Point(x + 1, y + 4) });
                         g.DrawLine(pen, x + 9, y + 6, x + 13, y + 6);
                         g.DrawLine(pen, x + 11, y + 4, x + 11, y + 8);
                         break;
-                    case 7: // Vol -
+                    case 5: // Vol -
                         g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 4, y + 4), new Point(x + 7, y + 1), new Point(x + 7, y + 11), new Point(x + 4, y + 8), new Point(x + 1, y + 8), new Point(x + 1, y + 4) });
                         g.DrawLine(pen, x + 9, y + 6, x + 13, y + 6);
                         break;
-                    case 8: // Sleep
+                    case 6: // Screen Off
                         g.DrawArc(pen, x + 2, y + 1, 9, 10, 40, 220);
                         break;
-                    case 9: // Wake
+                    case 7: // Screen On
                         g.DrawEllipse(pen, x + 3, y + 3, 6, 6);
                         g.DrawLine(pen, x + 6, y, x + 6, y + 1);
                         g.DrawLine(pen, x + 6, y + 11, x + 6, y + 12);
                         g.DrawLine(pen, x, y + 6, x + 1, y + 6);
                         g.DrawLine(pen, x + 11, y + 6, x + 12, y + 6);
                         break;
-                    case 10: // Fullscreen
-                        g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 1, y + 1), new Point(x + 4, y + 1) });
-                        g.DrawLines(pen, new[] { new Point(x + 8, y + 1), new Point(x + 11, y + 1), new Point(x + 11, y + 4) });
-                        g.DrawLines(pen, new[] { new Point(x + 1, y + 8), new Point(x + 1, y + 11), new Point(x + 4, y + 11) });
-                        g.DrawLines(pen, new[] { new Point(x + 8, y + 11), new Point(x + 11, y + 11), new Point(x + 11, y + 8) });
-                        break;
-                    case 11: // Rotate
-                    case 14: // View Left
-                    case 15: // View Right
+                    case 8: // Rotate
                         g.DrawArc(pen, x + 1, y + 1, 10, 10, 20, 270);
                         g.DrawLines(pen, new[] { new Point(x + 7, y + 1), new Point(x + 10, y + 2), new Point(x + 8, y + 5) });
-                        break;
-                    case 12: // 1:1 Pixel
-                        g.DrawRectangle(pen, x + 2, y + 2, 8, 8);
-                        g.DrawLine(pen, x + 4, y + 6, x + 8, y + 6);
-                        break;
-                    case 13: // No Borders
-                        g.DrawRectangle(pen, x + 1, y + 3, 10, 6);
-                        g.DrawLine(pen, x + 1, y + 1, x + 11, y + 1);
-                        g.DrawLine(pen, x + 1, y + 11, x + 11, y + 11);
-                        break;
-                    case 16: // Pause
-                        g.DrawLine(pen, x + 4, y + 2, x + 4, y + 10);
-                        g.DrawLine(pen, x + 8, y + 2, x + 8, y + 10);
-                        break;
-                    case 17: // Reset Video
-                        g.DrawArc(pen, x + 1, y + 1, 10, 10, 0, 290);
-                        g.DrawLines(pen, new[] { new Point(x + 9, y + 4), new Point(x + 11, y + 6), new Point(x + 8, y + 7) });
                         break;
                 }
             }
