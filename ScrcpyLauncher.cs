@@ -866,6 +866,15 @@ namespace ScrcpyWirelessLauncher
         private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+        private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+        private const byte VK_LMENU = 0xA4;
+        private const byte VK_LSHIFT = 0xA0;
 
         private readonly string _adbPath;
         private readonly string _serial;
@@ -1192,9 +1201,7 @@ namespace ScrcpyWirelessLauncher
                 string keys = cmd.Substring("__KEY__:".Length);
                 if (hwnd != IntPtr.Zero)
                 {
-                    SetForegroundWindow(hwnd);
-                    await Task.Delay(60);
-                    SendKeys.SendWait(keys);
+                    await SendScrcpyHotkeyAsync(hwnd, keys);
                 }
                 return;
             }
@@ -1209,6 +1216,39 @@ namespace ScrcpyWirelessLauncher
             }
             if (hwnd != IntPtr.Zero)
                 SetForegroundWindow(hwnd);
+        }
+
+        private async Task SendScrcpyHotkeyAsync(IntPtr hwnd, string keys)
+        {
+            bool shift = keys.Contains("+");
+            string mainPart = keys.Replace("%", "").Replace("+", "").Trim().ToUpperInvariant();
+
+            byte vk = 0;
+            bool extended = false;
+            if (mainPart == "{LEFT}") { vk = 0x25; extended = true; }
+            else if (mainPart == "{RIGHT}") { vk = 0x27; extended = true; }
+            else if (mainPart.Length == 1 && mainPart[0] >= 'A' && mainPart[0] <= 'Z')
+            {
+                vk = (byte)mainPart[0];
+            }
+            if (vk == 0) return;
+
+            SetForegroundWindow(hwnd);
+            await Task.Delay(90);
+
+            byte altScan = (byte)MapVirtualKey(VK_LMENU, 0);
+            byte shiftScan = (byte)MapVirtualKey(VK_LSHIFT, 0);
+            byte vkScan = (byte)MapVirtualKey(vk, 0);
+            uint extFlag = extended ? KEYEVENTF_EXTENDEDKEY : 0;
+
+            keybd_event(VK_LMENU, altScan, 0, UIntPtr.Zero);
+            if (shift) keybd_event(VK_LSHIFT, shiftScan, 0, UIntPtr.Zero);
+            await Task.Delay(25);
+            keybd_event(vk, vkScan, extFlag, UIntPtr.Zero);
+            await Task.Delay(40);
+            keybd_event(vk, vkScan, extFlag | KEYEVENTF_KEYUP, UIntPtr.Zero);
+            if (shift) keybd_event(VK_LSHIFT, shiftScan, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            keybd_event(VK_LMENU, altScan, KEYEVENTF_KEYUP, UIntPtr.Zero);
         }
     }
 
