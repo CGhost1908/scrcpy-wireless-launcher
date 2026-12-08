@@ -1406,17 +1406,10 @@ namespace ScrcpyWirelessLauncher
                 _visualMode = 0;
                 _lblSub.Text = "Wireless connection unavailable";
                 _lblHeroTitle.Text = "Wireless Disabled";
-                _lblHeroDesc.Text = "Plug in a USB cable to re-enable wireless ADB (5555).";
-                SetStatus("Wireless disabled. Plug in USB to reconnect.", Color.FromArgb(245, 158, 11));
+                _lblHeroDesc.Text = "Click Open USB, Pin 5555, or check auto-connect below.";
+                _chkAutoUsb.Checked = false;
+                SetStatus("Wireless disabled (USB mode).", Color.FromArgb(245, 158, 11));
                 AppendLog(msg);
-
-                // Re-arm USB watcher if no USB cable is currently attached
-                string currentUsb = await Task.Run(() => AdbHelper.FindUsbDevice(_adbPath));
-                if (string.IsNullOrEmpty(currentUsb))
-                {
-                    _chkAutoUsb.Checked = true;
-                    _usbPollTimer.Start();
-                }
             }
             finally
             {
