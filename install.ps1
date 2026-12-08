@@ -82,6 +82,7 @@ $exePath = Join-Path $installDir "ScrcpyLauncher.exe"
 Download-File "$repoRaw/ScrcpyLauncher.cs" $csPath
 Download-File "$repoRaw/nothing-phone-1.ico" $icoPath
 Download-File "$repoRaw/icon.png" $pngPath
+Copy-Item $pngPath (Join-Path $installDir "scrcpy.png") -Force
 
 # 3. Stop running instances if any, then compile
 Get-Process ScrcpyLauncher, NothingPhoneLauncher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
