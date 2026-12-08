@@ -26,6 +26,7 @@ namespace ScrcpyWirelessLauncher
             Application.SetCompatibleTextRenderingDefault(false);
 
             bool forceUi = false;
+            bool trayMode = false;
             foreach (var arg in args)
             {
                 if (string.Equals(arg, "--ui", StringComparison.OrdinalIgnoreCase) ||
@@ -33,11 +34,22 @@ namespace ScrcpyWirelessLauncher
                 {
                     forceUi = true;
                 }
+                else if (string.Equals(arg, "--tray", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(arg, "/tray", StringComparison.OrdinalIgnoreCase))
+                {
+                    trayMode = true;
+                }
             }
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string configPath = Path.Combine(baseDir, "phone-config.ini");
             var config = PhoneConfig.Load(configPath);
+
+            if (trayMode)
+            {
+                Application.Run(new TrayContext(baseDir, configPath));
+                return;
+            }
 
             if (!forceUi)
             {
@@ -519,6 +531,180 @@ namespace ScrcpyWirelessLauncher
                 DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
             }
             catch { }
+        }
+    }
+
+    class TrayContext : ApplicationContext
+    {
+        [DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr handle);
+
+        private readonly string _baseDir;
+        private readonly string _adbPath;
+        private readonly string _configPath;
+        private readonly NotifyIcon _notifyIcon;
+        private readonly ToolStripMenuItem _statusItem;
+        private readonly Timer _pollTimer;
+        private IntPtr _currentIconHandle = IntPtr.Zero;
+        private bool _polling;
+        private string _lastState = "";
+        private MainForm _openForm;
+
+        private static readonly Color GreenColor = Color.FromArgb(34, 197, 94);
+        private static readonly Color BlueColor = Color.FromArgb(59, 130, 246);
+        private static readonly Color GrayColor = Color.FromArgb(113, 113, 122);
+
+        public TrayContext(string baseDir, string configPath)
+        {
+            _baseDir = baseDir;
+            _adbPath = Path.Combine(baseDir, "adb.exe");
+            _configPath = configPath;
+
+            _statusItem = new ToolStripMenuItem("Status: Checking...") { Enabled = false };
+            var launchItem = new ToolStripMenuItem("Launch scrcpy", null, (s, e) => LaunchOrOpenPrompt());
+            var settingsItem = new ToolStripMenuItem("Open Settings", null, (s, e) => OpenForm(true));
+            var exitItem = new ToolStripMenuItem("Exit", null, (s, e) => ExitTray());
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add(_statusItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(launchItem);
+            menu.Items.Add(settingsItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(exitItem);
+
+            _notifyIcon = new NotifyIcon
+            {
+                Visible = true,
+                ContextMenuStrip = menu,
+                Text = "scrcpy Wireless — Checking..."
+            };
+            SetTrayVisual(GrayColor, "Checking...", "init");
+            _notifyIcon.DoubleClick += (s, e) => LaunchOrOpenPrompt();
+
+            _pollTimer = new Timer { Interval = 4000 };
+            _pollTimer.Tick += async (s, e) => await PollStatusAsync();
+            _pollTimer.Start();
+
+            // Initial check immediately
+            var initTimer = new Timer { Interval = 150 };
+            initTimer.Tick += async (s, e) =>
+            {
+                initTimer.Stop();
+                initTimer.Dispose();
+                await PollStatusAsync();
+            };
+            initTimer.Start();
+        }
+
+        private void SetTrayVisual(Color dotColor, string statusText, string stateKey)
+        {
+            if (_lastState == stateKey) return;
+            _lastState = stateKey;
+
+            var cfg = PhoneConfig.Load(_configPath);
+            string label = string.IsNullOrWhiteSpace(cfg.DeviceName) ? "scrcpy Wireless" : cfg.DeviceName;
+            string fullTip = label + " — " + statusText;
+            if (fullTip.Length > 63) fullTip = fullTip.Substring(0, 63);
+            _notifyIcon.Text = fullTip;
+            _statusItem.Text = "Status: " + statusText;
+
+            using (var bmp = new Bitmap(16, 16))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                using (var bgBrush = new SolidBrush(Color.FromArgb(24, 24, 28)))
+                using (var dotBrush = new SolidBrush(dotColor))
+                {
+                    g.FillEllipse(bgBrush, 1, 1, 14, 14);
+                    g.FillEllipse(dotBrush, 3, 3, 10, 10);
+                }
+                IntPtr newHandle = bmp.GetHicon();
+                Icon newIcon = Icon.FromHandle(newHandle);
+                _notifyIcon.Icon = newIcon;
+                if (_currentIconHandle != IntPtr.Zero)
+                {
+                    try { DestroyIcon(_currentIconHandle); } catch { }
+                }
+                _currentIconHandle = newHandle;
+            }
+        }
+
+        private async Task PollStatusAsync()
+        {
+            if (_polling) return;
+            _polling = true;
+            try
+            {
+                var cfg = PhoneConfig.Load(_configPath);
+                var result = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 2500, out code);
+                    string ep = cfg.Endpoint;
+                    if (!string.IsNullOrWhiteSpace(cfg.Ip) && AdbHelper.IsDeviceOnline(_adbPath, ep))
+                        return Tuple.Create("wireless", ep);
+                    string usb = AdbHelper.FindUsbDevice(_adbPath);
+                    if (!string.IsNullOrEmpty(usb))
+                        return Tuple.Create("usb", usb);
+                    return Tuple.Create("offline", "");
+                });
+
+                if (result.Item1 == "wireless")
+                    SetTrayVisual(GreenColor, "Wireless (" + result.Item2 + ")", "w:" + result.Item2);
+                else if (result.Item1 == "usb")
+                    SetTrayVisual(BlueColor, "USB (" + result.Item2 + ")", "u:" + result.Item2);
+                else
+                    SetTrayVisual(GrayColor, "Disconnected", "off");
+            }
+            catch { }
+            finally
+            {
+                _polling = false;
+            }
+        }
+
+        private async void LaunchOrOpenPrompt()
+        {
+            var cfg = PhoneConfig.Load(_configPath);
+            string failReason = null;
+            bool ok = await Task.Run(() => AdbHelper.TryAutoConnectAndLaunch(_baseDir, cfg, _configPath, out failReason));
+            if (!ok)
+                OpenForm(false);
+            else
+                await PollStatusAsync();
+        }
+
+        private void OpenForm(bool expanded)
+        {
+            if (_openForm != null && !_openForm.IsDisposed)
+            {
+                _openForm.Activate();
+                return;
+            }
+            var cfg = PhoneConfig.Load(_configPath);
+            _openForm = new MainForm(
+                _baseDir,
+                cfg,
+                expanded ? "Settings mode. Plug in USB or edit connection details manually." : "Waiting for USB cable...",
+                !expanded,
+                expanded);
+            _openForm.FormClosed += async (s, e) => await PollStatusAsync();
+            _openForm.Show();
+        }
+
+        private void ExitTray()
+        {
+            _pollTimer.Stop();
+            _notifyIcon.Visible = false;
+            _notifyIcon.Dispose();
+            if (_currentIconHandle != IntPtr.Zero)
+            {
+                try { DestroyIcon(_currentIconHandle); } catch { }
+                _currentIconHandle = IntPtr.Zero;
+            }
+            Application.Exit();
         }
     }
 

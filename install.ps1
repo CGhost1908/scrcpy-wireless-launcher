@@ -79,5 +79,18 @@ $sc2.IconLocation     = "$icoPath,0"
 $sc2.Description      = "scrcpy Wireless Connection Settings"
 $sc2.Save()
 
+$startupDir = Join-Path $smDir "Startup"
+if (Test-Path $startupDir) {
+    $sc3 = $shell.CreateShortcut((Join-Path $startupDir "scrcpy Wireless Tray.lnk"))
+    $sc3.TargetPath       = $exePath
+    $sc3.Arguments        = "--tray"
+    $sc3.WorkingDirectory = $installDir
+    $sc3.IconLocation     = "$icoPath,0"
+    $sc3.Description      = "scrcpy Wireless Tray Monitor"
+    $sc3.Save()
+}
+
+Start-Process $exePath -ArgumentList "--tray"
+
 Write-Host ""
-Write-Host "Done! Open 'scrcpy Wireless' from the Start Menu." -ForegroundColor Green
+Write-Host "Done! Open 'scrcpy Wireless' from the Start Menu (tray icon is now running)." -ForegroundColor Green

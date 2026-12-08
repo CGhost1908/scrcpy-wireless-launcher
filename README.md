@@ -15,7 +15,7 @@ irm https://raw.githubusercontent.com/CGhost1908/scrcpy-wireless-launcher/master
 This automatically:
 - Downloads the latest `scrcpy` + `adb` (if not already installed) into `%LOCALAPPDATA%\Programs\scrcpy`
 - Downloads and compiles `ScrcpyLauncher.exe` using Windows' built-in C# compiler
-- Creates **scrcpy Wireless** and **scrcpy Wireless Settings** shortcuts in your Start Menu
+- Creates **scrcpy Wireless** and **scrcpy Wireless Settings** shortcuts in your Start Menu, plus a **scrcpy Wireless Tray** startup shortcut (`--tray`) showing live status: **Green** (wireless), **Blue** (USB), **Gray** (disconnected)
 
 ## Features
 
