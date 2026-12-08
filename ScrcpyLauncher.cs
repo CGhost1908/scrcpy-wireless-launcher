@@ -574,6 +574,7 @@ namespace ScrcpyWirelessLauncher
         private bool _usbPolling;
         private bool _advancedExpanded;
         private Color _currentAccent = Color.FromArgb(245, 158, 11);
+        private int _visualMode = 0; // 0 = WaitingUsb, 1 = ConnectedWireless, 2 = ConnectedUsb
 
         private readonly Color _bgColor = Color.FromArgb(16, 16, 18);
         private readonly Color _cardColor = Color.FromArgb(24, 24, 28);
@@ -862,9 +863,10 @@ namespace ScrcpyWirelessLauncher
 
             // Phone body (Nothing Phone 1 silhouette)
             int pw = 66, ph = 114;
-            int px = cx - pw / 2, py = 18;
+            int px = cx - pw / 2;
+            int py = (_visualMode == 1) ? 38 : 18;
             using (var bodyBrush = new SolidBrush(Color.FromArgb(18, 18, 22)))
-            using (var bodyPen = new Pen(Color.FromArgb(90, 90, 102), 1.8f))
+            using (var bodyPen = new Pen(_visualMode == 0 ? Color.FromArgb(90, 90, 102) : Color.FromArgb(34, 197, 94), 1.8f))
             using (var path = RoundedRect(new Rectangle(px, py, pw, ph), 12))
             {
                 g.FillPath(bodyBrush, path);
@@ -888,42 +890,82 @@ namespace ScrcpyWirelessLauncher
 
             // Signature Glyph Center C-Ring
             int glyphAlpha = 140 + (int)(110 * Math.Sin(_animPhase * Math.PI * 2));
-            using (var glyphPen = new Pen(Color.FromArgb(glyphAlpha, 235, 235, 245), 2.4f))
+            Color glyphColor = _visualMode == 0
+                ? Color.FromArgb(glyphAlpha, 235, 235, 245)
+                : Color.FromArgb(glyphAlpha, 134, 239, 172);
+            using (var glyphPen = new Pen(glyphColor, 2.4f))
             {
                 glyphPen.StartCap = LineCap.Round;
                 glyphPen.EndCap = LineCap.Round;
                 g.DrawArc(glyphPen, cx - 15, py + 38, 30, 30, 35, 290);
                 g.DrawLine(glyphPen, cx, py + 84, cx, py + 98);
-                g.FillEllipse(new SolidBrush(Color.FromArgb(glyphAlpha, 235, 235, 245)), cx - 1.5f, py + 102, 3, 3);
+                using (var dotBrush = new SolidBrush(glyphColor))
+                {
+                    g.FillEllipse(dotBrush, cx - 1.5f, py + 102, 3, 3);
+                }
             }
 
-            // USB-C port at bottom of phone
-            int portY = py + ph;
-            using (var portBrush = new SolidBrush(Color.FromArgb(75, 75, 86)))
+            if (_visualMode == 1)
             {
-                g.FillRectangle(portBrush, cx - 7, portY - 2, 14, 3);
+                // Connected Wirelessly: radiating signal arcs on left & right, NO cable
+                int waveCy = py + ph / 2;
+                for (int i = 0; i < 3; i++)
+                {
+                    float phase = (_animPhase + i * 0.33f) % 1.0f;
+                    int alpha = (int)(220 * (1.0f - phase));
+                    int r = 44 + (int)(phase * 38);
+                    using (var wavePen = new Pen(Color.FromArgb(alpha, 34, 197, 94), 2.2f))
+                    {
+                        wavePen.StartCap = LineCap.Round;
+                        wavePen.EndCap = LineCap.Round;
+                        g.DrawArc(wavePen, cx - r, waveCy - r, r * 2, r * 2, 145, 70);
+                        g.DrawArc(wavePen, cx - r, waveCy - r, r * 2, r * 2, -35, 70);
+                    }
+                }
             }
-
-            // Animated USB-C plug
-            int travel = (int)(8 * Math.Sin(_animPhase * Math.PI));
-            int plugTop = portY + 14 - travel;
-
-            using (var cordPen = new Pen(Color.FromArgb(120, 120, 132), 3.2f))
+            else
             {
-                g.DrawLine(cordPen, cx, plugTop + 22, cx, _heroPanel.Height - 4);
-            }
+                // USB-C port at bottom of phone
+                int portY = py + ph;
+                using (var portBrush = new SolidBrush(Color.FromArgb(75, 75, 86)))
+                {
+                    g.FillRectangle(portBrush, cx - 7, portY - 2, 14, 3);
+                }
 
-            using (var tipBrush = new SolidBrush(Color.FromArgb(200, 200, 210)))
-            {
-                g.FillRectangle(tipBrush, cx - 5, plugTop, 10, 7);
-            }
+                // ConnectedUsb: plugged flush into port; WaitingUsb: animated gap
+                int plugTop = (_visualMode == 2)
+                    ? portY - 2
+                    : portY + 14 - (int)(8 * Math.Sin(_animPhase * Math.PI));
 
-            using (var plugBrush = new SolidBrush(Color.FromArgb(52, 52, 60)))
-            using (var plugPen = new Pen(_currentAccent, 1.5f))
-            using (var plugPath = RoundedRect(new Rectangle(cx - 10, plugTop + 6, 20, 18), 4))
-            {
-                g.FillPath(plugBrush, plugPath);
-                g.DrawPath(plugPen, plugPath);
+                using (var cordPen = new Pen(Color.FromArgb(120, 120, 132), 3.2f))
+                {
+                    g.DrawLine(cordPen, cx, plugTop + 22, cx, _heroPanel.Height - 4);
+                }
+
+                if (_visualMode == 2)
+                {
+                    // Animated green data pulse traveling up the cable
+                    int pulseY = (_heroPanel.Height - 8) - (int)(_animPhase * ((_heroPanel.Height - 8) - (plugTop + 22)));
+                    using (var pulseBrush = new SolidBrush(Color.FromArgb(34, 197, 94)))
+                    {
+                        g.FillEllipse(pulseBrush, cx - 4, pulseY - 4, 8, 8);
+                    }
+                }
+                else
+                {
+                    using (var tipBrush = new SolidBrush(Color.FromArgb(200, 200, 210)))
+                    {
+                        g.FillRectangle(tipBrush, cx - 5, plugTop, 10, 7);
+                    }
+                }
+
+                using (var plugBrush = new SolidBrush(Color.FromArgb(52, 52, 60)))
+                using (var plugPen = new Pen(_currentAccent, 1.5f))
+                using (var plugPath = RoundedRect(new Rectangle(cx - 10, plugTop + 6, 20, 18), 4))
+                {
+                    g.FillPath(plugBrush, plugPath);
+                    g.DrawPath(plugPen, plugPath);
+                }
             }
         }
 
@@ -1068,6 +1110,7 @@ namespace ScrcpyWirelessLauncher
 
                 if (state.Item1 == "wireless")
                 {
+                    _visualMode = 1;
                     _lblSub.Text = "Connected wirelessly (" + state.Item2 + ")";
                     _lblHeroTitle.Text = "Phone is Connected (Wireless)";
                     _lblHeroDesc.Text = "Wireless ADB is active at " + state.Item2 + ".\r\nClick Connect below to launch scrcpy.";
@@ -1075,6 +1118,7 @@ namespace ScrcpyWirelessLauncher
                 }
                 else if (state.Item1 == "usb")
                 {
+                    _visualMode = 2;
                     _lblSub.Text = "Connected via USB (" + state.Item2 + ")";
                     _lblHeroTitle.Text = "Phone is Connected (USB)";
                     _lblHeroDesc.Text = "USB device detected.\r\nClick Open USB or Pin 5555 below.";
@@ -1082,6 +1126,7 @@ namespace ScrcpyWirelessLauncher
                 }
                 else
                 {
+                    _visualMode = 0;
                     _lblSub.Text = "Wireless connection unavailable";
                     _lblHeroTitle.Text = "Connect your phone via USB cable";
                     _lblHeroDesc.Text = "Wireless ADB (5555) will be enabled automatically.\r\nOnce mirroring starts, you can unplug the cable.";
@@ -1358,6 +1403,7 @@ namespace ScrcpyWirelessLauncher
                         : "Switched to USB mode (" + target + "): " + usbOut;
                 });
 
+                _visualMode = 0;
                 _lblSub.Text = "Wireless connection unavailable";
                 _lblHeroTitle.Text = "Wireless Disabled";
                 _lblHeroDesc.Text = "Plug in a USB cable to re-enable wireless ADB (5555).";
