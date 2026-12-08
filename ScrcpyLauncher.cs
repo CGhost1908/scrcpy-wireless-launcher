@@ -436,6 +436,7 @@ namespace ScrcpyWirelessLauncher
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
+            this.TopMost = true;
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = Color.FromArgb(16, 16, 18);
             this.ForeColor = Color.FromArgb(244, 244, 245);
