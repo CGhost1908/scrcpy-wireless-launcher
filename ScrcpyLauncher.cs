@@ -27,8 +27,11 @@ namespace ScrcpyWirelessLauncher
 
             bool forceUi = false;
             bool trayMode = false;
-            foreach (var arg in args)
+            int sidebarPid = 0;
+            string sidebarSerial = "";
+            for (int i = 0; i < args.Length; i++)
             {
+                string arg = args[i];
                 if (string.Equals(arg, "--ui", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(arg, "/ui", StringComparison.OrdinalIgnoreCase))
                 {
@@ -39,11 +42,23 @@ namespace ScrcpyWirelessLauncher
                 {
                     trayMode = true;
                 }
+                else if (string.Equals(arg, "--sidebar", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Length)
+                {
+                    int.TryParse(args[i + 1], out sidebarPid);
+                    sidebarSerial = args[i + 2];
+                    break;
+                }
             }
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string configPath = Path.Combine(baseDir, "phone-config.ini");
             var config = PhoneConfig.Load(configPath);
+
+            if (sidebarPid > 0)
+            {
+                Application.Run(new SidebarForm(baseDir, sidebarPid, sidebarSerial));
+                return;
+            }
 
             if (trayMode)
             {
@@ -370,7 +385,26 @@ namespace ScrcpyWirelessLauncher
                 CreateNoWindow = true,
                 WorkingDirectory = baseDir
             };
-            Process.Start(psi);
+            Process proc = Process.Start(psi);
+            if (proc != null)
+            {
+                string serial = "";
+                var m = Regex.Match(targetArg ?? "", @"-s\s+""?([^""\s]+)""?");
+                if (m.Success) serial = m.Groups[1].Value;
+                try
+                {
+                    string selfExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = selfExe,
+                        Arguments = "--sidebar " + proc.Id + " \"" + serial + "\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WorkingDirectory = baseDir
+                    });
+                }
+                catch { }
+            }
         }
 
         public static bool TryAutoConnectAndLaunch(string baseDir, PhoneConfig config, string configPath, out string failReason)
@@ -819,6 +853,233 @@ namespace ScrcpyWirelessLauncher
         }
     }
 
+    class SidebarForm : Form
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        private readonly string _adbPath;
+        private readonly string _serial;
+        private readonly Process _scrcpyProc;
+        private readonly Timer _trackTimer;
+        private readonly Panel _contentPanel;
+        private readonly Button _btnExpandTab;
+        private bool _expanded = true;
+
+        private const int ExpandedWidth = 176;
+        private const int ExpandedHeight = 368;
+        private const int CollapsedWidth = 24;
+        private const int CollapsedHeight = 42;
+
+        public SidebarForm(string baseDir, int scrcpyPid, string serial)
+        {
+            _adbPath = Path.Combine(baseDir, "adb.exe");
+            _serial = serial;
+            try { _scrcpyProc = Process.GetProcessById(scrcpyPid); } catch { }
+
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.Manual;
+            this.ClientSize = new Size(ExpandedWidth, ExpandedHeight);
+            this.BackColor = Color.FromArgb(18, 18, 22);
+            this.ForeColor = Color.FromArgb(244, 244, 245);
+            this.Font = new Font("Segoe UI", 8.5f);
+
+            _contentPanel = new Panel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(ExpandedWidth, ExpandedHeight),
+                BackColor = Color.FromArgb(18, 18, 22)
+            };
+            _contentPanel.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Color.FromArgb(48, 48, 56), 1f))
+                    e.Graphics.DrawRectangle(pen, 0, 0, _contentPanel.Width - 1, _contentPanel.Height - 1);
+            };
+
+            var lblHead = new Label
+            {
+                Text = "CONTROLS",
+                Font = new Font("Segoe UI Semibold", 8.2f),
+                ForeColor = Color.FromArgb(161, 161, 170),
+                Location = new Point(10, 9),
+                AutoSize = true
+            };
+            var btnCollapse = new Button
+            {
+                Text = "‹",
+                Location = new Point(ExpandedWidth - 28, 4),
+                Size = new Size(22, 22),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(30, 30, 36),
+                ForeColor = Color.FromArgb(212, 212, 216),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnCollapse.FlatAppearance.BorderSize = 0;
+            btnCollapse.Click += (s, e) => SetExpanded(false);
+            _contentPanel.Controls.Add(lblHead);
+            _contentPanel.Controls.Add(btnCollapse);
+
+            var actions = new[]
+            {
+                Tuple.Create("Home", "Alt+H", "input keyevent 3"),
+                Tuple.Create("Back", "Alt+B", "input keyevent 4"),
+                Tuple.Create("Recents", "Alt+S", "input keyevent 187"),
+                Tuple.Create("Power", "Alt+P", "input keyevent 26"),
+                Tuple.Create("Notif", "Alt+N", "cmd statusbar expand-notifications"),
+                Tuple.Create("Vol +", "Alt+↑", "input keyevent 24"),
+                Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
+                Tuple.Create("Sleep", "Alt+O", "input keyevent 223"),
+                Tuple.Create("Wake", "Shift+Alt+O", "input keyevent 224"),
+                Tuple.Create("Fullscreen", "Alt+F", "__FULLSCREEN__")
+            };
+
+            int y = 34;
+            foreach (var item in actions)
+            {
+                string labelText = item.Item1;
+                string hintText = item.Item2;
+                string cmd = item.Item3;
+                var btn = new Button
+                {
+                    Text = labelText + "  [" + hintText + "]",
+                    UseMnemonic = false,
+                    Location = new Point(8, y),
+                    Size = new Size(ExpandedWidth - 16, 28),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.FromArgb(28, 28, 34),
+                    ForeColor = Color.FromArgb(244, 244, 245),
+                    Font = new Font("Segoe UI", 8.2f),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Padding = new Padding(6, 0, 0, 0),
+                    Cursor = Cursors.Hand
+                };
+                btn.FlatAppearance.BorderSize = 1;
+                btn.FlatAppearance.BorderColor = Color.FromArgb(44, 44, 52);
+                btn.Click += async (s, e) => await ExecuteActionAsync(cmd);
+                _contentPanel.Controls.Add(btn);
+                y += 32;
+            }
+
+            _btnExpandTab = new Button
+            {
+                Text = "›",
+                Location = new Point(0, 0),
+                Size = new Size(CollapsedWidth, CollapsedHeight),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(24, 24, 28),
+                ForeColor = Color.FromArgb(244, 244, 245),
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Visible = false
+            };
+            _btnExpandTab.FlatAppearance.BorderSize = 1;
+            _btnExpandTab.FlatAppearance.BorderColor = Color.FromArgb(52, 52, 60);
+            _btnExpandTab.Click += (s, e) => SetExpanded(true);
+
+            this.Controls.Add(_contentPanel);
+            this.Controls.Add(_btnExpandTab);
+
+            _trackTimer = new Timer { Interval = 80 };
+            _trackTimer.Tick += (s, e) => SyncWithScrcpy();
+            _trackTimer.Start();
+            this.FormClosed += (s, e) => { if (_trackTimer != null) _trackTimer.Stop(); };
+        }
+
+        private void SetExpanded(bool expanded)
+        {
+            _expanded = expanded;
+            _contentPanel.Visible = expanded;
+            _btnExpandTab.Visible = !expanded;
+            this.ClientSize = expanded ? new Size(ExpandedWidth, ExpandedHeight) : new Size(CollapsedWidth, CollapsedHeight);
+            SyncWithScrcpy();
+        }
+
+        private IntPtr GetScrcpyHandle()
+        {
+            if (_scrcpyProc == null) return IntPtr.Zero;
+            try
+            {
+                if (_scrcpyProc.HasExited) return IntPtr.Zero;
+                _scrcpyProc.Refresh();
+                return _scrcpyProc.MainWindowHandle;
+            }
+            catch { return IntPtr.Zero; }
+        }
+
+        private void SyncWithScrcpy()
+        {
+            if (_scrcpyProc == null || _scrcpyProc.HasExited)
+            {
+                this.Close();
+                return;
+            }
+
+            IntPtr hwnd = GetScrcpyHandle();
+            if (hwnd == IntPtr.Zero) return;
+
+            if (IsIconic(hwnd))
+            {
+                if (this.Visible) this.Visible = false;
+                return;
+            }
+            if (!this.Visible) this.Visible = true;
+
+            RECT r;
+            if (!GetWindowRect(hwnd, out r)) return;
+
+            var workArea = Screen.FromHandle(hwnd).WorkingArea;
+            int targetX = r.Right + 2;
+            if (targetX + this.Width > workArea.Right)
+                targetX = Math.Max(workArea.Left, r.Left - this.Width - 2);
+            int targetY = Math.Max(workArea.Top, Math.Min(r.Top + 32, workArea.Bottom - this.Height));
+
+            if (this.Left != targetX || this.Top != targetY)
+                this.Location = new Point(targetX, targetY);
+
+            IntPtr fg = GetForegroundWindow();
+            bool active = (fg == hwnd || fg == this.Handle);
+            if (this.TopMost != active)
+                this.TopMost = active;
+        }
+
+        private async Task ExecuteActionAsync(string cmd)
+        {
+            IntPtr hwnd = GetScrcpyHandle();
+            if (cmd == "__FULLSCREEN__")
+            {
+                if (hwnd != IntPtr.Zero)
+                {
+                    SetForegroundWindow(hwnd);
+                    await Task.Delay(60);
+                    SendKeys.SendWait("%f");
+                }
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(_serial))
+            {
+                await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "-s \"" + _serial + "\" shell " + cmd, 2500, out code);
+                });
+            }
+            if (hwnd != IntPtr.Zero)
+                SetForegroundWindow(hwnd);
+        }
+    }
+
     class ShortcutsForm : Form
     {
         [DllImport("dwmapi.dll")]
@@ -956,9 +1217,7 @@ namespace ScrcpyWirelessLauncher
         private Label _lblStatus;
         private Panel _statusDot;
         private Button _btnToggleAdvanced;
-        private Button _btnToggleShortcuts;
         private Panel _advancedPanel;
-        private Panel _shortcutsPanel;
 
         private TextBox _txtIp;
         private TextBox _txtPort;
@@ -990,7 +1249,6 @@ namespace ScrcpyWirelessLauncher
         private bool _isBusy;
         private bool _usbPolling;
         private bool _advancedExpanded;
-        private bool _shortcutsExpanded;
         private bool _wirelessConnected;
         private Color _currentAccent = Color.FromArgb(245, 158, 11);
         private int _visualMode = 0; // 0 = WaitingUsb, 1 = ConnectedWireless, 2 = ConnectedUsb
@@ -1123,13 +1381,13 @@ namespace ScrcpyWirelessLauncher
             statusPanel.Controls.Add(_statusDot);
             statusPanel.Controls.Add(_lblStatus);
 
-            // Toggle Advanced + Shortcuts Buttons
+            // Toggle Advanced Button
             _btnToggleAdvanced = new Button
             {
                 Text = startExpanded ? "Hide Manual Settings ▲" : "Manual IP / Port Settings ▾",
                 UseMnemonic = false,
                 Location = new Point(24, 404),
-                Size = new Size(258, 30),
+                Size = new Size(372, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = _bgColor,
                 ForeColor = _mutedColor,
@@ -1139,76 +1397,6 @@ namespace ScrcpyWirelessLauncher
             _btnToggleAdvanced.FlatAppearance.BorderSize = 0;
             _btnToggleAdvanced.FlatAppearance.MouseOverBackColor = _cardColor;
             _btnToggleAdvanced.Click += (s, e) => ToggleAdvanced();
-
-            _btnToggleShortcuts = new Button
-            {
-                Text = "Shortcuts ▸",
-                UseMnemonic = false,
-                Location = new Point(288, 404),
-                Size = new Size(108, 30),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = _bgColor,
-                ForeColor = _mutedColor,
-                Font = new Font("Segoe UI", 8.8f),
-                Cursor = Cursors.Hand
-            };
-            _btnToggleShortcuts.FlatAppearance.BorderSize = 0;
-            _btnToggleShortcuts.FlatAppearance.MouseOverBackColor = _cardColor;
-            _btnToggleShortcuts.Click += (s, e) => ToggleShortcuts();
-
-            // Collapsible Right-Side Shortcuts Panel
-            _shortcutsPanel = new Panel
-            {
-                Location = new Point(422, 18),
-                Size = new Size(204, 416),
-                BackColor = _cardColor,
-                Visible = false
-            };
-            var lblScTitle = new Label
-            {
-                Text = "QUICK CONTROLS",
-                Font = new Font("Segoe UI Semibold", 9.5f),
-                ForeColor = _textColor,
-                Location = new Point(14, 12),
-                AutoSize = true
-            };
-            _shortcutsPanel.Controls.Add(lblScTitle);
-
-            var scActions = new[]
-            {
-                Tuple.Create("Home", "Alt+H", "input keyevent 3"),
-                Tuple.Create("Back", "Alt+B", "input keyevent 4"),
-                Tuple.Create("Recents", "Alt+S", "input keyevent 187"),
-                Tuple.Create("Power", "Alt+P", "input keyevent 26"),
-                Tuple.Create("Notifications", "Alt+N", "cmd statusbar expand-notifications"),
-                Tuple.Create("Volume +", "Alt+↑", "input keyevent 24"),
-                Tuple.Create("Volume -", "Alt+↓", "input keyevent 25"),
-                Tuple.Create("Sleep Screen", "Alt+O", "input keyevent 223"),
-                Tuple.Create("Wake Screen", "Shift+Alt+O", "input keyevent 224")
-            };
-            int scY = 42;
-            foreach (var item in scActions)
-            {
-                string labelText = item.Item1;
-                string hintText = item.Item2;
-                string adbCmd = item.Item3;
-                var scBtn = MakeButton(labelText + "   [" + hintText + "]", 12, scY, 180, 32, false);
-                scBtn.Font = new Font("Segoe UI", 8.5f);
-                scBtn.TextAlign = ContentAlignment.MiddleLeft;
-                scBtn.Padding = new Padding(6, 0, 0, 0);
-                scBtn.Click += async (s, e) => await SendShortcutActionAsync(labelText, adbCmd);
-                _shortcutsPanel.Controls.Add(scBtn);
-                scY += 37;
-            }
-            var lblScFoot = new Label
-            {
-                Text = "Alt+F Fullscreen • Ctrl+C/V Clipboard",
-                Font = new Font("Segoe UI", 7.8f),
-                ForeColor = _mutedColor,
-                Location = new Point(12, 382),
-                Size = new Size(182, 24)
-            };
-            _shortcutsPanel.Controls.Add(lblScFoot);
 
             // Advanced Panel (collapsed by default)
             _advancedPanel = new Panel
@@ -1372,8 +1560,8 @@ namespace ScrcpyWirelessLauncher
                 _heroPanel,
                 _lblHeroTitle, _lblHeroDesc,
                 statusPanel,
-                _btnToggleAdvanced, _btnToggleShortcuts,
-                _advancedPanel, _shortcutsPanel
+                _btnToggleAdvanced,
+                _advancedPanel
             });
 
             this.AcceptButton = _btnConnect;
@@ -1531,46 +1719,12 @@ namespace ScrcpyWirelessLauncher
             return path;
         }
 
-        private void UpdateWindowSize()
-        {
-            this.ClientSize = new Size(
-                _shortcutsExpanded ? 644 : 420,
-                _advancedExpanded ? ExpandedHeight : CompactHeight);
-        }
-
         private void ToggleAdvanced()
         {
             _advancedExpanded = !_advancedExpanded;
             _advancedPanel.Visible = _advancedExpanded;
             _btnToggleAdvanced.Text = _advancedExpanded ? "Hide Manual Settings ▲" : "Manual IP / Port Settings ▾";
-            UpdateWindowSize();
-        }
-
-        private void ToggleShortcuts()
-        {
-            _shortcutsExpanded = !_shortcutsExpanded;
-            _shortcutsPanel.Visible = _shortcutsExpanded;
-            _btnToggleShortcuts.Text = _shortcutsExpanded ? "Shortcuts ◂" : "Shortcuts ▸";
-            UpdateWindowSize();
-        }
-
-        private async Task SendShortcutActionAsync(string label, string shellCmd)
-        {
-            string ep = _txtIp.Text.Trim() + ":" + _txtPort.Text.Trim();
-            string outMsg = await Task.Run(() =>
-            {
-                int code;
-                string target = null;
-                if (!string.IsNullOrWhiteSpace(_txtIp.Text) && AdbHelper.IsDeviceOnline(_adbPath, ep))
-                    target = ep;
-                if (string.IsNullOrEmpty(target))
-                    target = AdbHelper.FindUsbDevice(_adbPath);
-                if (string.IsNullOrEmpty(target))
-                    return "No connected device.";
-                AdbHelper.RunProcess(_adbPath, "-s \"" + target + "\" shell " + shellCmd, 3000, out code);
-                return code == 0 ? "Sent: " + label : "Failed: " + label;
-            });
-            AppendLog(outMsg);
+            this.ClientSize = new Size(420, _advancedExpanded ? ExpandedHeight : CompactHeight);
         }
 
         private Label MakeLabel(string text, int x, int y)
