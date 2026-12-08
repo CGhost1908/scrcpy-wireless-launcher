@@ -1030,7 +1030,7 @@ namespace ScrcpyWirelessLauncher
         private bool _expanded = true;
 
         private const int ExpandedWidth = 188;
-        private const int ExpandedHeight = 362;
+        private const int ExpandedHeight = 394;
         private const int CollapsedWidth = 34;
         private const int CollapsedHeight = 34;
 
@@ -1104,7 +1104,8 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Screen Off", "Alt+O", "__KEY__:%o"),
                 Tuple.Create("Screen On", "Shift+O", "__KEY__:%+o"),
                 Tuple.Create("Rotate", "Alt+R", "__ROTATE__"),
-                Tuple.Create("Fullscreen", "Alt+F", "__KEY__:%f")
+                Tuple.Create("Fullscreen", "Alt+F", "__KEY__:%f"),
+                Tuple.Create("Settings", "", "__SETTINGS__")
             };
 
             for (int idx = 0; idx < actions.Length; idx++)
@@ -1115,7 +1116,7 @@ namespace ScrcpyWirelessLauncher
                 string cmd = actions[idx].Item3;
                 var btn = new Button
                 {
-                    Text = labelText + "  [" + hintText + "]",
+                    Text = string.IsNullOrEmpty(hintText) ? labelText : (labelText + "  [" + hintText + "]"),
                     UseMnemonic = false,
                     Location = new Point(8, 34 + idx * 32),
                     Size = new Size(ExpandedWidth - 16, 28),
@@ -1229,6 +1230,17 @@ namespace ScrcpyWirelessLauncher
                         g.DrawLines(pen, new[] { new Point(x + 1, y + 8), new Point(x + 1, y + 11), new Point(x + 4, y + 11) });
                         g.DrawLines(pen, new[] { new Point(x + 8, y + 11), new Point(x + 11, y + 11), new Point(x + 11, y + 8) });
                         break;
+                    case 10: // Settings
+                        g.DrawEllipse(pen, x + 3, y + 3, 6, 6);
+                        g.DrawLine(pen, x + 6, y, x + 6, y + 2);
+                        g.DrawLine(pen, x + 6, y + 10, x + 6, y + 12);
+                        g.DrawLine(pen, x, y + 6, x + 2, y + 6);
+                        g.DrawLine(pen, x + 10, y + 6, x + 12, y + 6);
+                        g.DrawLine(pen, x + 2, y + 2, x + 3, y + 3);
+                        g.DrawLine(pen, x + 9, y + 9, x + 10, y + 10);
+                        g.DrawLine(pen, x + 10, y + 2, x + 9, y + 3);
+                        g.DrawLine(pen, x + 3, y + 9, x + 2, y + 10);
+                        break;
                 }
             }
         }
@@ -1293,6 +1305,24 @@ namespace ScrcpyWirelessLauncher
         private async Task ExecuteActionAsync(string cmd)
         {
             IntPtr hwnd = GetScrcpyHandle();
+            if (cmd == "__SETTINGS__")
+            {
+                try
+                {
+                    string selfExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = selfExe,
+                        Arguments = "--ui",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WorkingDirectory = Path.GetDirectoryName(selfExe)
+                    });
+                }
+                catch { }
+                return;
+            }
+
             if (cmd == "__ROTATE__")
             {
                 if (!string.IsNullOrEmpty(_serial))
