@@ -591,8 +591,8 @@ namespace ScrcpyWirelessLauncher
         private readonly string _adbPath;
         private readonly string _configPath;
         private readonly NotifyIcon _notifyIcon;
-        private readonly ToolStripMenuItem _statusItem;
-        private readonly ToolStripMenuItem _autoUsbItem;
+        private readonly MenuItem _statusItem;
+        private readonly MenuItem _autoUsbItem;
         private readonly Timer _pollTimer;
         private readonly Timer _exitWatchTimer;
         private readonly System.Threading.EventWaitHandle _exitEvent;
@@ -611,25 +611,26 @@ namespace ScrcpyWirelessLauncher
             _adbPath = Path.Combine(baseDir, "adb.exe");
             _configPath = configPath;
 
-            _statusItem = new ToolStripMenuItem("Status: Checking...") { Enabled = false };
-            _autoUsbItem = new ToolStripMenuItem("Auto-connect on USB plug") { Checked = true, CheckOnClick = true };
-            var launchItem = new ToolStripMenuItem("Launch scrcpy", null, (s, e) => LaunchOrOpenPrompt());
-            var settingsItem = new ToolStripMenuItem("Open Settings", null, (s, e) => OpenForm(true));
-            var exitItem = new ToolStripMenuItem("Exit", null, (s, e) => ExitTray());
+            _statusItem = new MenuItem("Status: Checking...") { Enabled = false };
+            _autoUsbItem = new MenuItem("Auto-connect on USB plug") { Checked = true };
+            _autoUsbItem.Click += (s, e) => _autoUsbItem.Checked = !_autoUsbItem.Checked;
+            var launchItem = new MenuItem("Launch scrcpy", (s, e) => LaunchOrOpenPrompt());
+            var settingsItem = new MenuItem("Open Settings", (s, e) => OpenForm(true));
+            var exitItem = new MenuItem("Exit", (s, e) => ExitTray());
 
-            var menu = new ContextMenuStrip();
-            menu.Items.Add(_statusItem);
-            menu.Items.Add(_autoUsbItem);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(launchItem);
-            menu.Items.Add(settingsItem);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(exitItem);
+            var menu = new ContextMenu();
+            menu.MenuItems.Add(_statusItem);
+            menu.MenuItems.Add(_autoUsbItem);
+            menu.MenuItems.Add("-");
+            menu.MenuItems.Add(launchItem);
+            menu.MenuItems.Add(settingsItem);
+            menu.MenuItems.Add("-");
+            menu.MenuItems.Add(exitItem);
 
             _notifyIcon = new NotifyIcon
             {
                 Visible = true,
-                ContextMenuStrip = menu,
+                ContextMenu = menu,
                 Text = "scrcpy Wireless — Checking..."
             };
             SetTrayVisual(GrayColor, "Checking...", "init");
