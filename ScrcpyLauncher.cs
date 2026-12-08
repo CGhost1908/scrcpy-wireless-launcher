@@ -494,11 +494,44 @@ namespace ScrcpyWirelessLauncher
             }
         }
 
+        public static string FindAnyAlreadyOnlineDevice(string adbPath)
+        {
+            int code;
+            string output = RunProcess(adbPath, "devices", 1500, out code);
+            if (code != 0 || string.IsNullOrEmpty(output)) return null;
+
+            string usbFallback = null;
+            foreach (var rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = rawLine.Trim();
+                if (line.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase)) continue;
+                var parts = Regex.Split(line, @"\s+");
+                if (parts.Length >= 2 && parts[1] == "device")
+                {
+                    string serial = parts[0];
+                    if (serial.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (serial.Contains(":")) return serial;
+                    if (usbFallback == null) usbFallback = serial;
+                }
+            }
+            return usbFallback;
+        }
+
         public static bool TryAutoConnectAndLaunch(string baseDir, PhoneConfig config, string configPath, out string failReason)
         {
             string adbPath = Path.Combine(baseDir, "adb.exe");
             int code;
             RunProcess(adbPath, "start-server", 4000, out code);
+
+            // 0. Fast path: already connected in adb devices
+            string alreadyOnline = FindAnyAlreadyOnlineDevice(adbPath);
+            if (!string.IsNullOrEmpty(alreadyOnline))
+            {
+                EnsureDeviceNameConfirmed(baseDir, adbPath, alreadyOnline, config, configPath, null);
+                LaunchScrcpy(baseDir, "-s \"" + alreadyOnline + "\"", config);
+                failReason = null;
+                return true;
+            }
 
             // 1. mDNS discovery
             string mdns = DiscoverMdnsEndpoint(adbPath);
@@ -899,6 +932,19 @@ namespace ScrcpyWirelessLauncher
         private async void LaunchOrOpenPrompt()
         {
             var cfg = PhoneConfig.Load(_configPath);
+            if (_lastState.StartsWith("w:") || _lastState.StartsWith("u:"))
+            {
+                string serial = _lastState.Substring(2);
+                AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, serial, cfg, _configPath, null);
+                AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + serial + "\"", cfg);
+                return;
+            }
+            if (_lastState == "off")
+            {
+                OpenForm(false);
+                return;
+            }
+
             string failReason = null;
             bool ok = await Task.Run(() => AdbHelper.TryAutoConnectAndLaunch(_baseDir, cfg, _configPath, out failReason));
             if (!ok)
