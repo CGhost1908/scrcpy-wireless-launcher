@@ -767,7 +767,12 @@ namespace ScrcpyWirelessLauncher
 
         private TextBox _txtIp;
         private TextBox _txtPort;
-        private TextBox _txtOpts;
+        private ComboBox _cmbMaxRes;
+        private ComboBox _cmbBitrate;
+        private ComboBox _cmbMaxFps;
+        private ComboBox _cmbCodec;
+        private TextBox _txtVideoBuf;
+        private TextBox _txtAudioBuf;
         private TextBox _txtPairPort;
         private TextBox _txtPairCode;
         private TextBox _txtLog;
@@ -801,7 +806,7 @@ namespace ScrcpyWirelessLauncher
         private readonly Color _nothingRed = Color.FromArgb(215, 25, 33);
 
         private const int CompactHeight = 450;
-        private const int ExpandedHeight = 775;
+        private const int ExpandedHeight = 825;
 
         public MainForm(string baseDir, PhoneConfig config, string initialStatus, bool autoWatchUsb, bool startExpanded)
         {
@@ -940,7 +945,7 @@ namespace ScrcpyWirelessLauncher
             _advancedPanel = new Panel
             {
                 Location = new Point(24, 442),
-                Size = new Size(372, 320),
+                Size = new Size(372, 370),
                 BackColor = _bgColor,
                 Visible = startExpanded
             };
@@ -954,12 +959,29 @@ namespace ScrcpyWirelessLauncher
             _btnScan = MakeButton("Scan mDNS", 273, 23, 99, 28, false);
             _btnScan.Click += async (s, e) => await ScanMdnsAsync();
 
-            var lblOpts = MakeLabel("scrcpy Arguments", 0, 62);
-            _txtOpts = MakeTextBox(_config.ScrcpyOpts, 0, 82, 372);
+            var lblMaxRes = MakeLabel("Max Res (-m)", 0, 60);
+            _cmbMaxRes = MakeComboBox(new[] { "1280", "1600", "1920", "1024", "720", "Native" }, 0, 80, 118);
+
+            var lblBitrate = MakeLabel("Bitrate (-b)", 127, 60);
+            _cmbBitrate = MakeComboBox(new[] { "3M", "4M", "6M", "8M", "12M", "2M", "1M" }, 127, 80, 118);
+
+            var lblMaxFps = MakeLabel("Max FPS", 254, 60);
+            _cmbMaxFps = MakeComboBox(new[] { "60", "90", "120", "30" }, 254, 80, 118);
+
+            var lblCodec = MakeLabel("Video Codec", 0, 110);
+            _cmbCodec = MakeComboBox(new[] { "h264", "h265", "av1" }, 0, 130, 118);
+
+            var lblVBuf = MakeLabel("Video Buf (ms)", 127, 110);
+            _txtVideoBuf = MakeTextBox("150", 127, 130, 118);
+
+            var lblABuf = MakeLabel("Audio Buf (ms)", 254, 110);
+            _txtAudioBuf = MakeTextBox("150", 254, 130, 118);
+
+            ParseScrcpyOpts(_config.ScrcpyOpts);
 
             var pairBox = new Panel
             {
-                Location = new Point(0, 118),
+                Location = new Point(0, 168),
                 Size = new Size(372, 66),
                 BackColor = _cardColor
             };
@@ -975,16 +997,16 @@ namespace ScrcpyWirelessLauncher
             _btnPair.Click += async (s, e) => await PairDeviceAsync();
             pairBox.Controls.AddRange(new Control[] { lblPairPort, _txtPairPort, lblPairCode, _txtPairCode, _btnPair });
 
-            _btnConnect = MakeButton("Connect", 0, 194, 118, 32, true);
+            _btnConnect = MakeButton("Connect", 0, 244, 118, 32, true);
             _btnConnect.Click += async (s, e) => await SaveAndConnectAsync();
 
-            _btnPin5555 = MakeButton("Pin 5555", 124, 194, 96, 32, false);
+            _btnPin5555 = MakeButton("Pin 5555", 124, 244, 96, 32, false);
             _btnPin5555.Click += async (s, e) => await Pin5555Async();
 
-            _btnUsb = MakeButton("Open USB", 226, 194, 72, 32, false);
+            _btnUsb = MakeButton("Open USB", 226, 244, 72, 32, false);
             _btnUsb.Click += async (s, e) => await LaunchUsbAsync();
 
-            _btnSave = MakeButton("Save", 304, 194, 68, 32, false);
+            _btnSave = MakeButton("Save", 304, 244, 68, 32, false);
             _btnSave.Click += (s, e) =>
             {
                 SaveFieldsToConfig();
@@ -992,7 +1014,7 @@ namespace ScrcpyWirelessLauncher
                 AppendLog("Saved: " + _config.Endpoint);
             };
 
-            _btnWirelessToggle = MakeButton("Connect Wireless", 0, 232, 246, 30, false);
+            _btnWirelessToggle = MakeButton("Connect Wireless", 0, 282, 246, 30, false);
             _btnWirelessToggle.ForeColor = Color.FromArgb(134, 239, 172);
             _btnWirelessToggle.Click += async (s, e) =>
             {
@@ -1002,14 +1024,14 @@ namespace ScrcpyWirelessLauncher
                     await ConnectWirelessAsync();
             };
 
-            _btnRenameDevice = MakeButton("Rename Device", 252, 232, 120, 30, false);
+            _btnRenameDevice = MakeButton("Rename Device", 252, 282, 120, 30, false);
             _btnRenameDevice.Click += (s, e) => RenameDeviceManual();
 
             _chkAutoUsb = new CheckBox
             {
                 Text = "Auto-enable wireless (5555) & launch when USB is plugged in",
                 Checked = autoWatchUsb,
-                Location = new Point(0, 268),
+                Location = new Point(0, 318),
                 AutoSize = true,
                 ForeColor = _textColor,
                 Font = new Font("Segoe UI", 8.3f)
@@ -1017,7 +1039,7 @@ namespace ScrcpyWirelessLauncher
 
             _txtLog = new TextBox
             {
-                Location = new Point(0, 290),
+                Location = new Point(0, 340),
                 Size = new Size(372, 24),
                 ReadOnly = true,
                 BackColor = Color.FromArgb(14, 14, 16),
@@ -1031,7 +1053,8 @@ namespace ScrcpyWirelessLauncher
             _advancedPanel.Controls.AddRange(new Control[]
             {
                 lblIp, _txtIp, lblPort, _txtPort, _btnScan,
-                lblOpts, _txtOpts,
+                lblMaxRes, _cmbMaxRes, lblBitrate, _cmbBitrate, lblMaxFps, _cmbMaxFps,
+                lblCodec, _cmbCodec, lblVBuf, _txtVideoBuf, lblABuf, _txtAudioBuf,
                 pairBox,
                 _btnConnect, _btnPin5555, _btnUsb, _btnSave,
                 _btnWirelessToggle, _btnRenameDevice,
@@ -1237,6 +1260,77 @@ namespace ScrcpyWirelessLauncher
             };
         }
 
+        private ComboBox MakeComboBox(string[] items, int x, int y, int width)
+        {
+            var cb = new ComboBox
+            {
+                Location = new Point(x, y),
+                Size = new Size(width, 26),
+                BackColor = _surfaceColor,
+                ForeColor = _textColor,
+                FlatStyle = FlatStyle.Flat,
+                DropDownStyle = ComboBoxStyle.DropDown,
+                Font = new Font("Segoe UI", 9.0f)
+            };
+            cb.Items.AddRange(items);
+            return cb;
+        }
+
+        private void ParseScrcpyOpts(string opts)
+        {
+            string res = "1280", br = "3M", fps = "60", codec = "h264", vbuf = "150", abuf = "150";
+            if (!string.IsNullOrWhiteSpace(opts))
+            {
+                var mRes = Regex.Match(opts, @"(?:^|\s)-m\s+(\S+)");
+                if (mRes.Success) res = mRes.Groups[1].Value;
+
+                var mBr = Regex.Match(opts, @"(?:^|\s)-b\s+(\S+)");
+                if (mBr.Success) br = mBr.Groups[1].Value;
+
+                var mFps = Regex.Match(opts, @"--max-fps=(\S+)");
+                if (mFps.Success) fps = mFps.Groups[1].Value;
+
+                var mCodec = Regex.Match(opts, @"--video-codec=(\S+)");
+                if (mCodec.Success) codec = mCodec.Groups[1].Value;
+
+                var mVBuf = Regex.Match(opts, @"--video-buffer=(\S+)");
+                if (mVBuf.Success) vbuf = mVBuf.Groups[1].Value;
+
+                var mABuf = Regex.Match(opts, @"--audio-buffer=(\S+)");
+                if (mABuf.Success) abuf = mABuf.Groups[1].Value;
+            }
+            _cmbMaxRes.Text = res;
+            _cmbBitrate.Text = br;
+            _cmbMaxFps.Text = fps;
+            _cmbCodec.Text = codec;
+            _txtVideoBuf.Text = vbuf;
+            _txtAudioBuf.Text = abuf;
+        }
+
+        private string BuildScrcpyOpts()
+        {
+            var parts = new System.Collections.Generic.List<string>();
+            string res = _cmbMaxRes.Text.Trim();
+            if (!string.IsNullOrEmpty(res) && !string.Equals(res, "Native", StringComparison.OrdinalIgnoreCase) && res != "0")
+                parts.Add("-m " + res);
+            string br = _cmbBitrate.Text.Trim();
+            if (!string.IsNullOrEmpty(br))
+                parts.Add("-b " + br);
+            string fps = _cmbMaxFps.Text.Trim();
+            if (!string.IsNullOrEmpty(fps))
+                parts.Add("--max-fps=" + fps);
+            string codec = _cmbCodec.Text.Trim();
+            if (!string.IsNullOrEmpty(codec))
+                parts.Add("--video-codec=" + codec);
+            string vbuf = _txtVideoBuf.Text.Trim();
+            if (!string.IsNullOrEmpty(vbuf))
+                parts.Add("--video-buffer=" + vbuf);
+            string abuf = _txtAudioBuf.Text.Trim();
+            if (!string.IsNullOrEmpty(abuf))
+                parts.Add("--audio-buffer=" + abuf);
+            return string.Join(" ", parts);
+        }
+
         private Button MakeButton(string text, int x, int y, int w, int h, bool primary)
         {
             var btn = new Button
@@ -1321,7 +1415,7 @@ namespace ScrcpyWirelessLauncher
         {
             _config.Ip = _txtIp.Text.Trim();
             _config.Port = _txtPort.Text.Trim();
-            _config.ScrcpyOpts = _txtOpts.Text.Trim();
+            _config.ScrcpyOpts = BuildScrcpyOpts();
             _config.Save(_configPath);
         }
 
