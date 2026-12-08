@@ -781,6 +781,7 @@ namespace ScrcpyWirelessLauncher
         private Button _btnPin5555;
         private Button _btnScan;
         private Button _btnUsb;
+        private Button _btnDefaults;
         private Button _btnSave;
         private Button _btnPair;
         private Button _btnWirelessToggle;
@@ -997,16 +998,26 @@ namespace ScrcpyWirelessLauncher
             _btnPair.Click += async (s, e) => await PairDeviceAsync();
             pairBox.Controls.AddRange(new Control[] { lblPairPort, _txtPairPort, lblPairCode, _txtPairCode, _btnPair });
 
-            _btnConnect = MakeButton("Connect", 0, 244, 118, 32, true);
+            _btnConnect = MakeButton("Connect", 0, 244, 92, 32, true);
             _btnConnect.Click += async (s, e) => await SaveAndConnectAsync();
 
-            _btnPin5555 = MakeButton("Pin 5555", 124, 244, 96, 32, false);
+            _btnPin5555 = MakeButton("Pin 5555", 97, 244, 74, 32, false);
             _btnPin5555.Click += async (s, e) => await Pin5555Async();
 
-            _btnUsb = MakeButton("Open USB", 226, 244, 72, 32, false);
+            _btnUsb = MakeButton("Open USB", 176, 244, 70, 32, false);
             _btnUsb.Click += async (s, e) => await LaunchUsbAsync();
 
-            _btnSave = MakeButton("Save", 304, 244, 68, 32, false);
+            _btnDefaults = MakeButton("Defaults", 251, 244, 63, 32, false);
+            _btnDefaults.Click += (s, e) =>
+            {
+                _txtPort.Text = "5555";
+                ParseScrcpyOpts("-m 1280 -b 3M --max-fps=60 --video-codec=h264 --video-buffer=150 --audio-buffer=150");
+                SaveFieldsToConfig();
+                SetStatus("Default settings restored.", Color.FromArgb(34, 197, 94));
+                AppendLog("Restored defaults: " + _config.ScrcpyOpts);
+            };
+
+            _btnSave = MakeButton("Save", 319, 244, 53, 32, false);
             _btnSave.Click += (s, e) =>
             {
                 SaveFieldsToConfig();
@@ -1056,7 +1067,7 @@ namespace ScrcpyWirelessLauncher
                 lblMaxRes, _cmbMaxRes, lblBitrate, _cmbBitrate, lblMaxFps, _cmbMaxFps,
                 lblCodec, _cmbCodec, lblVBuf, _txtVideoBuf, lblABuf, _txtAudioBuf,
                 pairBox,
-                _btnConnect, _btnPin5555, _btnUsb, _btnSave,
+                _btnConnect, _btnPin5555, _btnUsb, _btnDefaults, _btnSave,
                 _btnWirelessToggle, _btnRenameDevice,
                 _chkAutoUsb, _txtLog
             });
@@ -1370,6 +1381,7 @@ namespace ScrcpyWirelessLauncher
             _btnPin5555.Enabled = !busy;
             _btnScan.Enabled = !busy;
             _btnUsb.Enabled = !busy;
+            _btnDefaults.Enabled = !busy;
             _btnSave.Enabled = !busy;
             _btnPair.Enabled = !busy;
             _btnWirelessToggle.Enabled = !busy;
