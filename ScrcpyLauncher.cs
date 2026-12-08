@@ -613,7 +613,7 @@ namespace ScrcpyWirelessLauncher
             _notifyIcon.Text = fullTip;
             _statusItem.Text = "Status: " + statusText;
 
-            using (var bmp = new Bitmap(16, 16))
+            using (var bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -623,9 +623,10 @@ namespace ScrcpyWirelessLauncher
                 string icoPath = Path.Combine(_baseDir, "nothing-phone-1.ico");
                 if (File.Exists(icoPath))
                 {
-                    using (var baseIcon = new Icon(icoPath, 16, 16))
+                    using (var baseIcon = new Icon(icoPath, 32, 32))
+                    using (var icoBmp = baseIcon.ToBitmap())
                     {
-                        g.DrawIcon(baseIcon, 0, 0);
+                        g.DrawImage(icoBmp, new Rectangle(0, 0, 32, 32));
                     }
                 }
                 else
@@ -633,8 +634,8 @@ namespace ScrcpyWirelessLauncher
                     using (var frameBrush = new SolidBrush(Color.FromArgb(244, 244, 245)))
                     using (var screenBrush = new SolidBrush(Color.FromArgb(24, 24, 28)))
                     {
-                        g.FillRectangle(frameBrush, 2, 1, 9, 14);
-                        g.FillRectangle(screenBrush, 3, 3, 7, 10);
+                        g.FillRectangle(frameBrush, 5, 2, 18, 28);
+                        g.FillRectangle(screenBrush, 7, 6, 14, 20);
                     }
                 }
 
@@ -642,8 +643,8 @@ namespace ScrcpyWirelessLauncher
                 using (var ringBrush = new SolidBrush(Color.FromArgb(16, 16, 18)))
                 using (var dotBrush = new SolidBrush(dotColor))
                 {
-                    g.FillEllipse(ringBrush, 8, 0, 8, 8);
-                    g.FillEllipse(dotBrush, 9, 1, 6, 6);
+                    g.FillEllipse(ringBrush, 17, 0, 15, 15);
+                    g.FillEllipse(dotBrush, 19, 2, 11, 11);
                 }
 
                 IntPtr newHandle = bmp.GetHicon();
