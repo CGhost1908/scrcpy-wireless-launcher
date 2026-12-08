@@ -875,10 +875,10 @@ namespace ScrcpyWirelessLauncher
         private readonly Button _btnExpandTab;
         private bool _expanded = true;
 
-        private const int ExpandedWidth = 176;
+        private const int ExpandedWidth = 188;
         private const int ExpandedHeight = 368;
-        private const int CollapsedWidth = 24;
-        private const int CollapsedHeight = 42;
+        private const int CollapsedWidth = 34;
+        private const int CollapsedHeight = 34;
 
         public SidebarForm(string baseDir, int scrcpyPid, string serial)
         {
@@ -916,16 +916,25 @@ namespace ScrcpyWirelessLauncher
             };
             var btnCollapse = new Button
             {
-                Text = "‹",
-                Location = new Point(ExpandedWidth - 28, 4),
-                Size = new Size(22, 22),
+                Text = "",
+                Location = new Point(ExpandedWidth - 30, 4),
+                Size = new Size(24, 22),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(30, 30, 36),
-                ForeColor = Color.FromArgb(212, 212, 216),
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 Cursor = Cursors.Hand
             };
             btnCollapse.FlatAppearance.BorderSize = 0;
+            btnCollapse.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var pen = new Pen(Color.FromArgb(212, 212, 216), 1.6f))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    e.Graphics.DrawLine(pen, 14, 6, 9, 11);
+                    e.Graphics.DrawLine(pen, 9, 11, 14, 16);
+                }
+            };
             btnCollapse.Click += (s, e) => SetExpanded(false);
             _contentPanel.Controls.Add(lblHead);
             _contentPanel.Controls.Add(btnCollapse);
@@ -945,11 +954,12 @@ namespace ScrcpyWirelessLauncher
             };
 
             int y = 34;
-            foreach (var item in actions)
+            for (int idx = 0; idx < actions.Length; idx++)
             {
-                string labelText = item.Item1;
-                string hintText = item.Item2;
-                string cmd = item.Item3;
+                int iconIndex = idx;
+                string labelText = actions[idx].Item1;
+                string hintText = actions[idx].Item2;
+                string cmd = actions[idx].Item3;
                 var btn = new Button
                 {
                     Text = labelText + "  [" + hintText + "]",
@@ -961,11 +971,12 @@ namespace ScrcpyWirelessLauncher
                     ForeColor = Color.FromArgb(244, 244, 245),
                     Font = new Font("Segoe UI", 8.2f),
                     TextAlign = ContentAlignment.MiddleLeft,
-                    Padding = new Padding(6, 0, 0, 0),
+                    Padding = new Padding(26, 0, 0, 0),
                     Cursor = Cursors.Hand
                 };
                 btn.FlatAppearance.BorderSize = 1;
                 btn.FlatAppearance.BorderColor = Color.FromArgb(44, 44, 52);
+                btn.Paint += (s, e) => DrawActionIcon(e.Graphics, iconIndex);
                 btn.Click += async (s, e) => await ExecuteActionAsync(cmd);
                 _contentPanel.Controls.Add(btn);
                 y += 32;
@@ -973,18 +984,34 @@ namespace ScrcpyWirelessLauncher
 
             _btnExpandTab = new Button
             {
-                Text = "›",
+                Text = "",
                 Location = new Point(0, 0),
                 Size = new Size(CollapsedWidth, CollapsedHeight),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(24, 24, 28),
-                ForeColor = Color.FromArgb(244, 244, 245),
-                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 Visible = false
             };
             _btnExpandTab.FlatAppearance.BorderSize = 1;
             _btnExpandTab.FlatAppearance.BorderColor = Color.FromArgb(52, 52, 60);
+            _btnExpandTab.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var pen = new Pen(Color.FromArgb(228, 228, 231), 1.6f))
+                using (var dotBrush = new SolidBrush(Color.FromArgb(215, 25, 33)))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    // Sliders / controls icon
+                    g.DrawLine(pen, 8, 11, 25, 11);
+                    g.DrawLine(pen, 8, 17, 25, 17);
+                    g.DrawLine(pen, 8, 23, 25, 23);
+                    g.FillEllipse(Brushes.White, 12, 9, 4, 4);
+                    g.FillEllipse(dotBrush, 19, 15, 5, 5);
+                    g.FillEllipse(Brushes.White, 11, 21, 4, 4);
+                }
+            };
             _btnExpandTab.Click += (s, e) => SetExpanded(true);
 
             this.Controls.Add(_contentPanel);
@@ -994,6 +1021,65 @@ namespace ScrcpyWirelessLauncher
             _trackTimer.Tick += (s, e) => SyncWithScrcpy();
             _trackTimer.Start();
             this.FormClosed += (s, e) => { if (_trackTimer != null) _trackTimer.Stop(); };
+        }
+
+        private static void DrawActionIcon(Graphics g, int idx)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var pen = new Pen(Color.FromArgb(161, 161, 170), 1.4f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                int x = 9, y = 8;
+                switch (idx)
+                {
+                    case 0: // Home
+                        g.DrawLines(pen, new[] { new Point(x, y + 6), new Point(x + 6, y), new Point(x + 12, y + 6) });
+                        g.DrawRectangle(pen, x + 2, y + 6, 8, 6);
+                        break;
+                    case 1: // Back
+                        g.DrawLine(pen, x + 11, y + 6, x + 1, y + 6);
+                        g.DrawLines(pen, new[] { new Point(x + 5, y + 2), new Point(x + 1, y + 6), new Point(x + 5, y + 10) });
+                        break;
+                    case 2: // Recents
+                        g.DrawRectangle(pen, x + 2, y + 2, 8, 8);
+                        break;
+                    case 3: // Power
+                        g.DrawArc(pen, x + 1, y + 1, 10, 10, -55, 290);
+                        g.DrawLine(pen, x + 6, y, x + 6, y + 5);
+                        break;
+                    case 4: // Notifications
+                        g.DrawArc(pen, x + 2, y + 1, 8, 9, 180, 180);
+                        g.DrawLine(pen, x + 1, y + 9, x + 11, y + 9);
+                        g.DrawLine(pen, x + 5, y + 11, x + 7, y + 11);
+                        break;
+                    case 5: // Vol +
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 4, y + 4), new Point(x + 7, y + 1), new Point(x + 7, y + 11), new Point(x + 4, y + 8), new Point(x + 1, y + 8), new Point(x + 1, y + 4) });
+                        g.DrawLine(pen, x + 9, y + 6, x + 13, y + 6);
+                        g.DrawLine(pen, x + 11, y + 4, x + 11, y + 8);
+                        break;
+                    case 6: // Vol -
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 4, y + 4), new Point(x + 7, y + 1), new Point(x + 7, y + 11), new Point(x + 4, y + 8), new Point(x + 1, y + 8), new Point(x + 1, y + 4) });
+                        g.DrawLine(pen, x + 9, y + 6, x + 13, y + 6);
+                        break;
+                    case 7: // Sleep
+                        g.DrawArc(pen, x + 2, y + 1, 9, 10, 40, 220);
+                        break;
+                    case 8: // Wake
+                        g.DrawEllipse(pen, x + 3, y + 3, 6, 6);
+                        g.DrawLine(pen, x + 6, y, x + 6, y + 1);
+                        g.DrawLine(pen, x + 6, y + 11, x + 6, y + 12);
+                        g.DrawLine(pen, x, y + 6, x + 1, y + 6);
+                        g.DrawLine(pen, x + 11, y + 6, x + 12, y + 6);
+                        break;
+                    case 9: // Fullscreen
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 1, y + 1), new Point(x + 4, y + 1) });
+                        g.DrawLines(pen, new[] { new Point(x + 8, y + 1), new Point(x + 11, y + 1), new Point(x + 11, y + 4) });
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 8), new Point(x + 1, y + 11), new Point(x + 4, y + 11) });
+                        g.DrawLines(pen, new[] { new Point(x + 8, y + 11), new Point(x + 11, y + 11), new Point(x + 11, y + 8) });
+                        break;
+                }
+            }
         }
 
         private void SetExpanded(bool expanded)
