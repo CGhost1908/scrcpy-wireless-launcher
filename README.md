@@ -4,6 +4,19 @@ A lightweight, zero-dependency Windows GUI launcher for [scrcpy](https://github.
 
 Instead of silently failing when wireless ADB isn't connected (e.g. after a phone reboot or port change), it opens a clean dark-mode prompt asking you to plug in a USB cable—then automatically enables wireless ADB (`tcpip 5555`), detects your phone's Wi-Fi IP, saves it, and launches `scrcpy` wirelessly so you can unplug the cable right away.
 
+## Quick Install (One Command)
+
+Open **PowerShell** on Windows 10/11 and run:
+
+```powershell
+irm https://raw.githubusercontent.com/CGhost1908/nothing-phone-scrcpy-launcher/master/install.ps1 | iex
+```
+
+This automatically:
+- Downloads the latest `scrcpy` + `adb` (if not already installed) into `%LOCALAPPDATA%\Programs\scrcpy`
+- Downloads and compiles `NothingPhoneLauncher.exe` using Windows' built-in C# compiler
+- Creates **Nothing Phone (1)** and **Nothing Phone (1) Settings** shortcuts in your Start Menu
+
 ## Features
 
 - **Silent auto-connect:** Tries `adb mdns services`, then your saved `IP:Port`, then USB. If connected, launches `scrcpy` immediately with no window.
@@ -18,33 +31,21 @@ Instead of silently failing when wireless ADB isn't connected (e.g. after a phon
 ## Prerequisites
 
 - **Windows 10 / 11** (.NET Framework 4.x is built into Windows — no extra SDK required)
-- **scrcpy** (Windows release zip from [Genymobile/scrcpy releases](https://github.com/Genymobile/scrcpy/releases), which already includes `scrcpy.exe` and `adb.exe`)
 - **USB Debugging** enabled on your phone:
   `Settings → About phone → tap Build number 7 times` → `Settings → System → Developer options → USB debugging`
 
-## Installation
-
-1. **Install scrcpy:**
-   Download the latest Windows `.zip` from [scrcpy releases](https://github.com/Genymobile/scrcpy/releases) and extract it to a folder (for example, `%LOCALAPPDATA%\Programs\scrcpy`).
-
-2. **Add the launcher files:**
-   Clone or download this repository and copy `NothingPhoneLauncher.cs`, `build.ps1`, and `nothing-phone-1.ico` into your **scrcpy** folder (right next to `scrcpy.exe` and `adb.exe`).
-
-3. **Build `NothingPhoneLauncher.exe`:**
-   Open PowerShell in your `scrcpy` folder and run:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\build.ps1
-   ```
-   This compiles `NothingPhoneLauncher.exe` using Windows' built-in C# compiler (`csc.exe`).
-
-4. **(Optional) Add Start Menu shortcuts:**
-   - **Launcher:** Shortcut to `NothingPhoneLauncher.exe` (silent auto-connect; opens the USB prompt only if needed)
-   - **Settings:** Shortcut to `NothingPhoneLauncher.exe --ui` (opens the settings UI directly)
-
 ## Usage
 
-1. Run `NothingPhoneLauncher.exe`.
+1. Open **Nothing Phone (1)** from the Start Menu.
 2. If your phone isn't reachable wirelessly yet, the window will ask you to plug in a USB cable.
 3. Plug in the cable (and tap **Allow USB debugging** on your phone if prompted).
 4. Wait a few seconds—wireless ADB (`5555`) will be enabled, `phone-config.ini` will be saved, and `scrcpy` will launch wirelessly. You can now unplug the cable.
-5. Next time you launch `NothingPhoneLauncher.exe`, it will connect wirelessly right away until your phone is rebooted.
+5. Next time you launch **Nothing Phone (1)**, it will connect wirelessly right away until your phone is rebooted.
+
+## Manual Install
+
+If you prefer to set it up manually:
+1. Download the latest Windows `.zip` from [scrcpy releases](https://github.com/Genymobile/scrcpy/releases) and extract it to a folder.
+2. Copy `NothingPhoneLauncher.cs`, `build.ps1`, and `nothing-phone-1.ico` into that folder.
+3. Run `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
+4. Run `NothingPhoneLauncher.exe` (or `NothingPhoneLauncher.exe --ui` for settings).
