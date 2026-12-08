@@ -81,14 +81,6 @@ $sc2.IconLocation     = "$icoPath,0"
 $sc2.Description      = "scrcpy Wireless Connection Settings"
 $sc2.Save()
 
-$sc3Menu = $shell.CreateShortcut((Join-Path $smDir "scrcpy Wireless Tray.lnk"))
-$sc3Menu.TargetPath       = $exePath
-$sc3Menu.Arguments        = "--tray"
-$sc3Menu.WorkingDirectory = $installDir
-$sc3Menu.IconLocation     = "$icoPath,0"
-$sc3Menu.Description      = "scrcpy Wireless Tray Monitor"
-$sc3Menu.Save()
-
 $startupDir = Join-Path $smDir "Startup"
 if (Test-Path $startupDir) {
     $sc3 = $shell.CreateShortcut((Join-Path $startupDir "scrcpy Wireless Tray.lnk"))

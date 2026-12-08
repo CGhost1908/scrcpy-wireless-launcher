@@ -47,9 +47,16 @@ namespace ScrcpyWirelessLauncher
 
             if (trayMode)
             {
-                Application.Run(new TrayContext(baseDir, configPath));
+                bool createdNew;
+                using (var trayMutex = new System.Threading.Mutex(true, "ScrcpyWirelessTrayMutex", out createdNew))
+                {
+                    if (!createdNew) return;
+                    Application.Run(new TrayContext(baseDir, configPath));
+                }
                 return;
             }
+
+            EnsureTrayRunning();
 
             if (!forceUi)
             {
@@ -64,6 +71,29 @@ namespace ScrcpyWirelessLauncher
             {
                 Application.Run(new MainForm(baseDir, config, "Settings mode. Plug in USB or edit connection details manually.", false, true));
             }
+        }
+
+        private static void EnsureTrayRunning()
+        {
+            try
+            {
+                System.Threading.Mutex existing;
+                if (System.Threading.Mutex.TryOpenExisting("ScrcpyWirelessTrayMutex", out existing))
+                {
+                    existing.Dispose();
+                    return;
+                }
+                string exePath = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    Arguments = "--tray",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = Path.GetDirectoryName(exePath)
+                });
+            }
+            catch { }
         }
     }
 
