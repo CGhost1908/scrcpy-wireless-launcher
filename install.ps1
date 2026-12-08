@@ -43,10 +43,12 @@ if (-not (Test-Path $scrcpyExe) -or -not (Test-Path $adbExe)) {
 Write-Host "Downloading scrcpy Wireless Launcher..." -ForegroundColor Cyan
 $csPath  = Join-Path $installDir "ScrcpyLauncher.cs"
 $icoPath = Join-Path $installDir "nothing-phone-1.ico"
+$pngPath = Join-Path $installDir "icon.png"
 $exePath = Join-Path $installDir "ScrcpyLauncher.exe"
 
 Invoke-WebRequest -Uri "$repoRaw/ScrcpyLauncher.cs" -OutFile $csPath -UseBasicParsing
 Invoke-WebRequest -Uri "$repoRaw/nothing-phone-1.ico" -OutFile $icoPath -UseBasicParsing
+Invoke-WebRequest -Uri "$repoRaw/icon.png" -OutFile $pngPath -UseBasicParsing
 
 # 3. Stop running instances if any, then compile
 Get-Process ScrcpyLauncher, NothingPhoneLauncher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

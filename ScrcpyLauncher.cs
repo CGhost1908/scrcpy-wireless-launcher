@@ -620,13 +620,12 @@ namespace ScrcpyWirelessLauncher
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.Transparent);
 
-                string icoPath = Path.Combine(_baseDir, "nothing-phone-1.ico");
-                if (File.Exists(icoPath))
+                string pngPath = Path.Combine(_baseDir, "icon.png");
+                if (File.Exists(pngPath))
                 {
-                    using (var baseIcon = new Icon(icoPath, 32, 32))
-                    using (var icoBmp = baseIcon.ToBitmap())
+                    using (var pngBmp = new Bitmap(pngPath))
                     {
-                        g.DrawImage(icoBmp, new Rectangle(0, 0, 32, 32));
+                        g.DrawImage(pngBmp, new Rectangle(0, 0, 32, 32));
                     }
                 }
                 else
@@ -634,8 +633,8 @@ namespace ScrcpyWirelessLauncher
                     using (var frameBrush = new SolidBrush(Color.FromArgb(244, 244, 245)))
                     using (var screenBrush = new SolidBrush(Color.FromArgb(24, 24, 28)))
                     {
-                        g.FillRectangle(frameBrush, 5, 2, 18, 28);
-                        g.FillRectangle(screenBrush, 7, 6, 14, 20);
+                        g.FillRectangle(frameBrush, 6, 2, 18, 28);
+                        g.FillRectangle(screenBrush, 8, 5, 14, 22);
                     }
                 }
 
