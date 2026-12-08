@@ -458,6 +458,18 @@ namespace ScrcpyWirelessLauncher
                 catch { }
             }
 
+            string customPng = Path.Combine(baseDir, "icon.png");
+            string scrcpyPng = Path.Combine(baseDir, "scrcpy.png");
+            if (File.Exists(customPng))
+            {
+                try
+                {
+                    if (!File.Exists(scrcpyPng) || new FileInfo(customPng).Length != new FileInfo(scrcpyPng).Length)
+                        File.Copy(customPng, scrcpyPng, true);
+                }
+                catch { }
+            }
+
             string scrcpyExe = Path.Combine(baseDir, "scrcpy.exe");
             string titleArg = !string.IsNullOrWhiteSpace(config.DeviceName)
                 ? " --window-title \"" + config.DeviceName.Replace("\"", "") + "\""
