@@ -563,7 +563,7 @@ namespace ScrcpyWirelessLauncher
         private Button _btnUsb;
         private Button _btnSave;
         private Button _btnPair;
-        private Button _btnDisableWireless;
+        private Button _btnWirelessToggle;
         private Button _btnRenameDevice;
         private CheckBox _chkAutoUsb;
 
@@ -573,6 +573,7 @@ namespace ScrcpyWirelessLauncher
         private bool _isBusy;
         private bool _usbPolling;
         private bool _advancedExpanded;
+        private bool _wirelessConnected;
         private Color _currentAccent = Color.FromArgb(245, 158, 11);
         private int _visualMode = 0; // 0 = WaitingUsb, 1 = ConnectedWireless, 2 = ConnectedUsb
 
@@ -776,9 +777,15 @@ namespace ScrcpyWirelessLauncher
                 AppendLog("Saved: " + _config.Endpoint);
             };
 
-            _btnDisableWireless = MakeButton("Disconnect & Disable Wireless", 0, 232, 246, 30, false);
-            _btnDisableWireless.ForeColor = Color.FromArgb(252, 165, 165);
-            _btnDisableWireless.Click += async (s, e) => await DisableWirelessAsync();
+            _btnWirelessToggle = MakeButton("Connect Wireless", 0, 232, 246, 30, false);
+            _btnWirelessToggle.ForeColor = Color.FromArgb(134, 239, 172);
+            _btnWirelessToggle.Click += async (s, e) =>
+            {
+                if (_wirelessConnected)
+                    await DisableWirelessAsync();
+                else
+                    await ConnectWirelessAsync();
+            };
 
             _btnRenameDevice = MakeButton("Rename Device", 252, 232, 120, 30, false);
             _btnRenameDevice.Click += (s, e) => RenameDeviceManual();
@@ -812,7 +819,7 @@ namespace ScrcpyWirelessLauncher
                 lblOpts, _txtOpts,
                 pairBox,
                 _btnConnect, _btnPin5555, _btnUsb, _btnSave,
-                _btnDisableWireless, _btnRenameDevice,
+                _btnWirelessToggle, _btnRenameDevice,
                 _chkAutoUsb, _txtLog
             });
 
@@ -1056,8 +1063,23 @@ namespace ScrcpyWirelessLauncher
             _btnUsb.Enabled = !busy;
             _btnSave.Enabled = !busy;
             _btnPair.Enabled = !busy;
-            _btnDisableWireless.Enabled = !busy;
+            _btnWirelessToggle.Enabled = !busy;
             _btnRenameDevice.Enabled = !busy;
+        }
+
+        private void SetWirelessToggleState(bool connected)
+        {
+            _wirelessConnected = connected;
+            if (connected)
+            {
+                _btnWirelessToggle.Text = "Disconnect & Disable Wireless";
+                _btnWirelessToggle.ForeColor = Color.FromArgb(252, 165, 165);
+            }
+            else
+            {
+                _btnWirelessToggle.Text = "Connect Wireless";
+                _btnWirelessToggle.ForeColor = Color.FromArgb(134, 239, 172);
+            }
         }
 
         private void RenameDeviceManual()
@@ -1111,6 +1133,7 @@ namespace ScrcpyWirelessLauncher
                 if (state.Item1 == "wireless")
                 {
                     _visualMode = 1;
+                    SetWirelessToggleState(true);
                     _lblSub.Text = "Connected wirelessly (" + state.Item2 + ")";
                     _lblHeroTitle.Text = "Phone is Connected (Wireless)";
                     _lblHeroDesc.Text = "Wireless ADB is active at " + state.Item2 + ".\r\nClick Connect below to launch scrcpy.";
@@ -1119,14 +1142,16 @@ namespace ScrcpyWirelessLauncher
                 else if (state.Item1 == "usb")
                 {
                     _visualMode = 2;
+                    SetWirelessToggleState(false);
                     _lblSub.Text = "Connected via USB (" + state.Item2 + ")";
                     _lblHeroTitle.Text = "Phone is Connected (USB)";
-                    _lblHeroDesc.Text = "USB device detected.\r\nClick Open USB or Pin 5555 below.";
+                    _lblHeroDesc.Text = "USB device detected.\r\nClick Connect Wireless, Open USB, or Pin 5555 below.";
                     SetStatus("Connected via USB (" + state.Item2 + ")", Color.FromArgb(34, 197, 94));
                 }
                 else
                 {
                     _visualMode = 0;
+                    SetWirelessToggleState(false);
                     _lblSub.Text = "Wireless connection unavailable";
                     _lblHeroTitle.Text = "Connect your phone via USB cable";
                     _lblHeroDesc.Text = "Wireless ADB (5555) will be enabled automatically.\r\nOnce mirroring starts, you can unplug the cable.";
@@ -1404,12 +1429,83 @@ namespace ScrcpyWirelessLauncher
                 });
 
                 _visualMode = 0;
+                SetWirelessToggleState(false);
                 _lblSub.Text = "Wireless connection unavailable";
                 _lblHeroTitle.Text = "Wireless Disabled";
-                _lblHeroDesc.Text = "Click Open USB, Pin 5555, or check auto-connect below.";
+                _lblHeroDesc.Text = "Click Connect Wireless, Open USB, or check auto-connect below.";
                 _chkAutoUsb.Checked = false;
                 SetStatus("Wireless disabled (USB mode).", Color.FromArgb(245, 158, 11));
                 AppendLog(msg);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task ConnectWirelessAsync()
+        {
+            SaveFieldsToConfig();
+            SetBusy(true);
+            SetStatus("Connecting wirelessly...", Color.FromArgb(59, 130, 246));
+
+            try
+            {
+                var res = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 3000, out code);
+
+                    string ep = _config.Endpoint;
+                    if (!string.IsNullOrWhiteSpace(_config.Ip))
+                    {
+                        AdbHelper.RunProcess(_adbPath, "connect " + ep, 4000, out code);
+                        if (AdbHelper.IsDeviceOnline(_adbPath, ep))
+                            return Tuple.Create(true, ep);
+                    }
+
+                    string mdns = AdbHelper.DiscoverMdnsEndpoint(_adbPath);
+                    if (!string.IsNullOrEmpty(mdns))
+                    {
+                        AdbHelper.RunProcess(_adbPath, "connect " + mdns, 4000, out code);
+                        if (AdbHelper.IsDeviceOnline(_adbPath, mdns))
+                            return Tuple.Create(true, mdns);
+                    }
+
+                    string usb = AdbHelper.FindUsbDevice(_adbPath);
+                    if (!string.IsNullOrEmpty(usb))
+                    {
+                        string wirelessEp = AdbHelper.EnableWirelessFromUsb(_adbPath, usb, _config, _configPath);
+                        if (!string.IsNullOrEmpty(wirelessEp))
+                            return Tuple.Create(true, wirelessEp);
+                    }
+
+                    return Tuple.Create(false, "");
+                });
+
+                if (res.Item1)
+                {
+                    _txtIp.Text = _config.Ip;
+                    _txtPort.Text = _config.Port;
+                    _visualMode = 1;
+                    SetWirelessToggleState(true);
+                    _lblSub.Text = "Connected wirelessly (" + res.Item2 + ")";
+                    _lblHeroTitle.Text = "Phone is Connected (Wireless)";
+                    _lblHeroDesc.Text = "Wireless ADB is active at " + res.Item2 + ".\r\nYou can unplug the cable.";
+                    SetStatus("Connected wirelessly (" + res.Item2 + ")", Color.FromArgb(34, 197, 94));
+                    AppendLog("Wireless connected: " + res.Item2);
+                    AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, res.Item2, _config, _configPath, this);
+                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + res.Item2 + "\"", _config);
+                }
+                else
+                {
+                    _visualMode = 0;
+                    SetWirelessToggleState(false);
+                    _chkAutoUsb.Checked = true;
+                    _usbPollTimer.Start();
+                    SetStatus("No wireless or USB device found. Plug in USB cable.", Color.FromArgb(245, 158, 11));
+                    AppendLog("Could not connect wirelessly; waiting for USB.");
+                }
             }
             finally
             {
