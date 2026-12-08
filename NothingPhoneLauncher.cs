@@ -1,0 +1,1104 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace NothingPhoneLauncher
+{
+    static class Program
+    {
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            if (Environment.OSVersion.Version.Major >= 6)
+                SetProcessDPIAware();
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            bool forceUi = false;
+            foreach (var arg in args)
+            {
+                if (string.Equals(arg, "--ui", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(arg, "/ui", StringComparison.OrdinalIgnoreCase))
+                {
+                    forceUi = true;
+                }
+            }
+
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string configPath = Path.Combine(baseDir, "phone-config.ini");
+            var config = PhoneConfig.Load(configPath);
+
+            if (!forceUi)
+            {
+                string failReason;
+                if (AdbHelper.TryAutoConnectAndLaunch(baseDir, config, configPath, out failReason))
+                {
+                    return;
+                }
+                Application.Run(new MainForm(baseDir, config, failReason, true, false));
+            }
+            else
+            {
+                Application.Run(new MainForm(baseDir, config, "Settings mode. Plug in USB or edit connection details manually.", false, true));
+            }
+        }
+    }
+
+    class PhoneConfig
+    {
+        public string Ip = "192.168.1.100";
+        public string Port = "5555";
+        public string ScrcpyOpts = "-m 1280 -b 3M --max-fps=60 --video-codec=h264 --video-buffer=150 --audio-buffer=150";
+
+        public string Endpoint
+        {
+            get { return string.IsNullOrWhiteSpace(Port) ? Ip.Trim() : Ip.Trim() + ":" + Port.Trim(); }
+        }
+
+        public static PhoneConfig Load(string path)
+        {
+            var cfg = new PhoneConfig();
+            if (!File.Exists(path))
+                return cfg;
+
+            foreach (var rawLine in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                var line = rawLine.Trim();
+                if (string.IsNullOrEmpty(line) || line.StartsWith("#") || line.StartsWith(";"))
+                    continue;
+                int idx = line.IndexOf('=');
+                if (idx <= 0) continue;
+                var key = line.Substring(0, idx).Trim().ToUpperInvariant();
+                var val = line.Substring(idx + 1).Trim();
+                if (key == "IP" && !string.IsNullOrEmpty(val)) cfg.Ip = val;
+                else if (key == "PORT" && !string.IsNullOrEmpty(val)) cfg.Port = val;
+                else if (key == "SCRCPY_OPTS") cfg.ScrcpyOpts = val;
+            }
+            return cfg;
+        }
+
+        public void Save(string path)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("IP=" + Ip.Trim());
+            sb.AppendLine("PORT=" + Port.Trim());
+            sb.AppendLine("SCRCPY_OPTS=" + ScrcpyOpts.Trim());
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+        }
+    }
+
+    static class AdbHelper
+    {
+        public static string RunProcess(string exePath, string arguments, int timeoutMs, out int exitCode)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = exePath,
+                Arguments = arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(exePath)
+            };
+
+            using (var proc = Process.Start(psi))
+            {
+                var outTask = proc.StandardOutput.ReadToEndAsync();
+                var errTask = proc.StandardError.ReadToEndAsync();
+                if (!proc.WaitForExit(timeoutMs))
+                {
+                    try { proc.Kill(); } catch { }
+                    exitCode = -1;
+                    return "Timeout (" + (timeoutMs / 1000) + "s)";
+                }
+                Task.WaitAll(new Task[] { outTask, errTask }, 1000);
+                exitCode = proc.ExitCode;
+                return (outTask.Result + "\n" + errTask.Result).Trim();
+            }
+        }
+
+        public static string DiscoverMdnsEndpoint(string adbPath)
+        {
+            int code;
+            string output = RunProcess(adbPath, "mdns services", 3000, out code);
+            if (string.IsNullOrEmpty(output)) return null;
+
+            string tlsEndpoint = null;
+            foreach (var rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = Regex.Split(rawLine.Trim(), @"\s+");
+                if (parts.Length >= 3)
+                {
+                    if (parts[1] == "_adb._tcp")
+                        return parts[2];
+                    if (tlsEndpoint == null && parts[1] == "_adb-tls-connect._tcp")
+                        tlsEndpoint = parts[2];
+                }
+            }
+            return tlsEndpoint;
+        }
+
+        public static bool IsDeviceOnline(string adbPath, string serial)
+        {
+            int code;
+            string output = RunProcess(adbPath, "-s \"" + serial + "\" get-state", 2500, out code);
+            return code == 0 && output.IndexOf("device", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static string FindUsbDeviceByState(string adbPath, string targetState)
+        {
+            int code;
+            string output = RunProcess(adbPath, "devices", 2500, out code);
+            if (code != 0 || string.IsNullOrEmpty(output)) return null;
+
+            foreach (var rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = rawLine.Trim();
+                if (line.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase)) continue;
+                var parts = Regex.Split(line, @"\s+");
+                if (parts.Length >= 2 && parts[1] == targetState)
+                {
+                    string serial = parts[0];
+                    if (!serial.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase) && !serial.Contains(":"))
+                        return serial;
+                }
+            }
+            return null;
+        }
+
+        public static string FindUsbDevice(string adbPath)
+        {
+            return FindUsbDeviceByState(adbPath, "device");
+        }
+
+        public static string GetPhoneWifiIp(string adbPath, string usbSerial)
+        {
+            int code;
+            string wlanOut = RunProcess(adbPath, "-s \"" + usbSerial + "\" shell ip -f inet addr show wlan0", 3000, out code);
+            if (code == 0 && !string.IsNullOrEmpty(wlanOut))
+            {
+                var m = Regex.Match(wlanOut, @"inet\s+(\d+\.\d+\.\d+\.\d+)");
+                if (m.Success)
+                    return m.Groups[1].Value;
+            }
+
+            string routeOut = RunProcess(adbPath, "-s \"" + usbSerial + "\" shell ip route", 3000, out code);
+            if (code == 0 && !string.IsNullOrEmpty(routeOut))
+            {
+                var m = Regex.Match(routeOut, @"dev\s+wlan\d+.*?src\s+(\d+\.\d+\.\d+\.\d+)");
+                if (m.Success)
+                    return m.Groups[1].Value;
+            }
+
+            string propOut = RunProcess(adbPath, "-s \"" + usbSerial + "\" shell getprop dhcp.wlan0.ipaddress", 3000, out code);
+            if (code == 0 && !string.IsNullOrEmpty(propOut))
+            {
+                var m = Regex.Match(propOut.Trim(), @"^(\d+\.\d+\.\d+\.\d+)$");
+                if (m.Success)
+                    return m.Groups[1].Value;
+            }
+            return null;
+        }
+
+        public static string EnableWirelessFromUsb(string adbPath, string usbSerial, PhoneConfig config, string configPath)
+        {
+            string wifiIp = GetPhoneWifiIp(adbPath, usbSerial);
+            if (!string.IsNullOrEmpty(wifiIp))
+                config.Ip = wifiIp;
+
+            int code;
+            RunProcess(adbPath, "-s \"" + usbSerial + "\" tcpip 5555", 5000, out code);
+            if (code != 0)
+                return null;
+
+            config.Port = "5555";
+            config.Save(configPath);
+
+            string endpoint = config.Endpoint;
+            System.Threading.Thread.Sleep(1500);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                RunProcess(adbPath, "connect " + endpoint, 4000, out code);
+                if (IsDeviceOnline(adbPath, endpoint))
+                    return endpoint;
+                System.Threading.Thread.Sleep(1000);
+            }
+
+            return null;
+        }
+
+        public static void LaunchScrcpy(string baseDir, string targetArg, string scrcpyOpts)
+        {
+            string scrcpyExe = Path.Combine(baseDir, "scrcpy.exe");
+            string args = targetArg + " --window-title \"Nothing Phone (1)\" " + scrcpyOpts;
+            var psi = new ProcessStartInfo
+            {
+                FileName = scrcpyExe,
+                Arguments = args.Trim(),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = baseDir
+            };
+            Process.Start(psi);
+        }
+
+        public static bool TryAutoConnectAndLaunch(string baseDir, PhoneConfig config, string configPath, out string failReason)
+        {
+            string adbPath = Path.Combine(baseDir, "adb.exe");
+            int code;
+            RunProcess(adbPath, "start-server", 4000, out code);
+
+            // 1. mDNS discovery
+            string mdns = DiscoverMdnsEndpoint(adbPath);
+            if (!string.IsNullOrEmpty(mdns))
+            {
+                RunProcess(adbPath, "connect " + mdns, 4000, out code);
+                if (IsDeviceOnline(adbPath, mdns))
+                {
+                    LaunchScrcpy(baseDir, "-s \"" + mdns + "\"", config.ScrcpyOpts);
+                    failReason = null;
+                    return true;
+                }
+            }
+
+            // 2. Saved IP:Port
+            string saved = config.Endpoint;
+            RunProcess(adbPath, "connect " + saved, 4000, out code);
+            if (IsDeviceOnline(adbPath, saved))
+            {
+                LaunchScrcpy(baseDir, "-s \"" + saved + "\"", config.ScrcpyOpts);
+                failReason = null;
+                return true;
+            }
+
+            // 3. Physical USB fallback -> enable wireless 5555 automatically & launch
+            string usbSerial = FindUsbDevice(adbPath);
+            if (!string.IsNullOrEmpty(usbSerial))
+            {
+                string wirelessEndpoint = EnableWirelessFromUsb(adbPath, usbSerial, config, configPath);
+                string target = !string.IsNullOrEmpty(wirelessEndpoint) ? wirelessEndpoint : usbSerial;
+                LaunchScrcpy(baseDir, "-s \"" + target + "\"", config.ScrcpyOpts);
+                failReason = null;
+                return true;
+            }
+
+            failReason = "Waiting for USB cable...";
+            return false;
+        }
+    }
+
+    class DoubleBufferedPanel : Panel
+    {
+        public DoubleBufferedPanel()
+        {
+            this.DoubleBuffered = true;
+            this.ResizeRedraw = true;
+        }
+    }
+
+    class MainForm : Form
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private readonly string _baseDir;
+        private readonly string _adbPath;
+        private readonly string _configPath;
+        private readonly PhoneConfig _config;
+
+        private DoubleBufferedPanel _heroPanel;
+        private Label _lblHeroTitle;
+        private Label _lblHeroDesc;
+        private Label _lblStatus;
+        private Panel _statusDot;
+        private Button _btnToggleAdvanced;
+        private Panel _advancedPanel;
+
+        private TextBox _txtIp;
+        private TextBox _txtPort;
+        private TextBox _txtOpts;
+        private TextBox _txtPairPort;
+        private TextBox _txtPairCode;
+        private TextBox _txtLog;
+
+        private Button _btnConnect;
+        private Button _btnPin5555;
+        private Button _btnScan;
+        private Button _btnUsb;
+        private Button _btnSave;
+        private Button _btnPair;
+        private Button _btnDisableWireless;
+        private CheckBox _chkAutoUsb;
+
+        private Timer _usbPollTimer;
+        private Timer _animTimer;
+        private float _animPhase = 0f;
+        private bool _isBusy;
+        private bool _usbPolling;
+        private bool _advancedExpanded;
+        private Color _currentAccent = Color.FromArgb(245, 158, 11);
+
+        private readonly Color _bgColor = Color.FromArgb(16, 16, 18);
+        private readonly Color _cardColor = Color.FromArgb(24, 24, 28);
+        private readonly Color _surfaceColor = Color.FromArgb(32, 32, 38);
+        private readonly Color _borderColor = Color.FromArgb(52, 52, 60);
+        private readonly Color _textColor = Color.FromArgb(244, 244, 245);
+        private readonly Color _mutedColor = Color.FromArgb(161, 161, 170);
+        private readonly Color _nothingRed = Color.FromArgb(215, 25, 33);
+
+        private const int CompactHeight = 450;
+        private const int ExpandedHeight = 775;
+
+        public MainForm(string baseDir, PhoneConfig config, string initialStatus, bool autoWatchUsb, bool startExpanded)
+        {
+            _baseDir = baseDir;
+            _adbPath = Path.Combine(baseDir, "adb.exe");
+            _configPath = Path.Combine(baseDir, "phone-config.ini");
+            _config = config;
+            _advancedExpanded = startExpanded;
+
+            InitializeUi(initialStatus, autoWatchUsb, startExpanded);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+            }
+            catch { }
+        }
+
+        private void InitializeUi(string initialStatus, bool autoWatchUsb, bool startExpanded)
+        {
+            this.Text = "Nothing Phone (1)";
+            this.ClientSize = new Size(420, startExpanded ? ExpandedHeight : CompactHeight);
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.StartPosition = FormStartPosition.CenterScreen;
+            this.BackColor = _bgColor;
+            this.ForeColor = _textColor;
+            this.Font = new Font("Segoe UI", 9.5f);
+
+            string iconPath = Path.Combine(_baseDir, "nothing-phone-1.ico");
+            if (File.Exists(iconPath))
+            {
+                try { this.Icon = new Icon(iconPath); } catch { }
+            }
+
+            // Header
+            var lblTitle = new Label
+            {
+                Text = "NOTHING PHONE (1)",
+                Font = new Font("Segoe UI Semibold", 11.5f),
+                ForeColor = _textColor,
+                Location = new Point(24, 18),
+                AutoSize = true
+            };
+            var redBadge = new Panel
+            {
+                Location = new Point(182, 24),
+                Size = new Size(8, 8),
+                BackColor = _nothingRed
+            };
+            var lblSub = new Label
+            {
+                Text = "Wireless connection unavailable",
+                Font = new Font("Segoe UI", 8.8f),
+                ForeColor = _mutedColor,
+                Location = new Point(24, 42),
+                AutoSize = true
+            };
+
+            // Hero Illustration Panel (Nothing Phone (1) + USB-C Cable)
+            _heroPanel = new DoubleBufferedPanel
+            {
+                Location = new Point(24, 72),
+                Size = new Size(372, 195),
+                BackColor = _cardColor
+            };
+            _heroPanel.Paint += HeroPanel_Paint;
+
+            // Main Callout
+            _lblHeroTitle = new Label
+            {
+                Text = "Connect your phone via USB cable",
+                Font = new Font("Segoe UI Semibold", 12.5f),
+                ForeColor = _textColor,
+                Location = new Point(24, 280),
+                Size = new Size(372, 26),
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+            _lblHeroDesc = new Label
+            {
+                Text = "Wireless ADB (5555) will be enabled automatically.\r\nOnce mirroring starts, you can unplug the cable.",
+                Font = new Font("Segoe UI", 8.8f),
+                ForeColor = _mutedColor,
+                Location = new Point(24, 308),
+                Size = new Size(372, 36),
+                TextAlign = ContentAlignment.TopCenter
+            };
+
+            // Status Bar
+            var statusPanel = new Panel
+            {
+                Location = new Point(24, 356),
+                Size = new Size(372, 38),
+                BackColor = _surfaceColor
+            };
+            _statusDot = new Panel
+            {
+                Location = new Point(14, 14),
+                Size = new Size(10, 10),
+                BackColor = _currentAccent
+            };
+            _lblStatus = new Label
+            {
+                Text = initialStatus ?? "Waiting for USB cable...",
+                Location = new Point(32, 9),
+                Size = new Size(328, 20),
+                ForeColor = _textColor,
+                Font = new Font("Segoe UI", 8.8f),
+                AutoEllipsis = true
+            };
+            statusPanel.Controls.Add(_statusDot);
+            statusPanel.Controls.Add(_lblStatus);
+
+            // Toggle Advanced Button
+            _btnToggleAdvanced = new Button
+            {
+                Text = startExpanded ? "Hide Manual Settings ▲" : "Manual IP / Port Settings ▾",
+                Location = new Point(24, 404),
+                Size = new Size(372, 30),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = _bgColor,
+                ForeColor = _mutedColor,
+                Font = new Font("Segoe UI", 8.8f),
+                Cursor = Cursors.Hand
+            };
+            _btnToggleAdvanced.FlatAppearance.BorderSize = 0;
+            _btnToggleAdvanced.FlatAppearance.MouseOverBackColor = _cardColor;
+            _btnToggleAdvanced.Click += (s, e) => ToggleAdvanced();
+
+            // Advanced Panel (collapsed by default)
+            _advancedPanel = new Panel
+            {
+                Location = new Point(24, 442),
+                Size = new Size(372, 320),
+                BackColor = _bgColor,
+                Visible = startExpanded
+            };
+
+            var lblIp = MakeLabel("Phone IP", 0, 4);
+            _txtIp = MakeTextBox(_config.Ip, 0, 24, 165);
+
+            var lblPort = MakeLabel("Port", 175, 4);
+            _txtPort = MakeTextBox(_config.Port, 175, 24, 88);
+
+            _btnScan = MakeButton("Scan mDNS", 273, 23, 99, 28, false);
+            _btnScan.Click += async (s, e) => await ScanMdnsAsync();
+
+            var lblOpts = MakeLabel("scrcpy Arguments", 0, 62);
+            _txtOpts = MakeTextBox(_config.ScrcpyOpts, 0, 82, 372);
+
+            var pairBox = new Panel
+            {
+                Location = new Point(0, 118),
+                Size = new Size(372, 66),
+                BackColor = _cardColor
+            };
+            var lblPairPort = MakeLabel("Pairing Port", 10, 8);
+            lblPairPort.Font = new Font("Segoe UI", 8f);
+            _txtPairPort = MakeTextBox("", 10, 26, 115);
+
+            var lblPairCode = MakeLabel("6-Digit Code", 135, 8);
+            lblPairCode.Font = new Font("Segoe UI", 8f);
+            _txtPairCode = MakeTextBox("", 135, 26, 115);
+
+            _btnPair = MakeButton("Pair", 260, 25, 102, 27, false);
+            _btnPair.Click += async (s, e) => await PairDeviceAsync();
+            pairBox.Controls.AddRange(new Control[] { lblPairPort, _txtPairPort, lblPairCode, _txtPairCode, _btnPair });
+
+            _btnConnect = MakeButton("Connect", 0, 194, 118, 32, true);
+            _btnConnect.Click += async (s, e) => await SaveAndConnectAsync();
+
+            _btnPin5555 = MakeButton("Pin 5555", 124, 194, 96, 32, false);
+            _btnPin5555.Click += async (s, e) => await Pin5555Async();
+
+            _btnUsb = MakeButton("Open USB", 226, 194, 72, 32, false);
+            _btnUsb.Click += async (s, e) => await LaunchUsbAsync();
+
+            _btnSave = MakeButton("Save", 304, 194, 68, 32, false);
+            _btnSave.Click += (s, e) =>
+            {
+                SaveFieldsToConfig();
+                SetStatus("Settings saved.", Color.FromArgb(34, 197, 94));
+                AppendLog("Saved: " + _config.Endpoint);
+            };
+
+            _btnDisableWireless = MakeButton("Disconnect & Disable Wireless (USB Mode)", 0, 232, 372, 30, false);
+            _btnDisableWireless.ForeColor = Color.FromArgb(252, 165, 165);
+            _btnDisableWireless.Click += async (s, e) => await DisableWirelessAsync();
+
+            _chkAutoUsb = new CheckBox
+            {
+                Text = "Auto-enable wireless (5555) & launch when USB is plugged in",
+                Checked = autoWatchUsb,
+                Location = new Point(0, 268),
+                AutoSize = true,
+                ForeColor = _textColor,
+                Font = new Font("Segoe UI", 8.3f)
+            };
+
+            _txtLog = new TextBox
+            {
+                Location = new Point(0, 290),
+                Size = new Size(372, 24),
+                ReadOnly = true,
+                BackColor = Color.FromArgb(14, 14, 16),
+                ForeColor = _mutedColor,
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Consolas", 8f)
+            };
+            if (!string.IsNullOrEmpty(initialStatus))
+                _txtLog.Text = initialStatus;
+
+            _advancedPanel.Controls.AddRange(new Control[]
+            {
+                lblIp, _txtIp, lblPort, _txtPort, _btnScan,
+                lblOpts, _txtOpts,
+                pairBox,
+                _btnConnect, _btnPin5555, _btnUsb, _btnSave,
+                _btnDisableWireless,
+                _chkAutoUsb, _txtLog
+            });
+
+            this.Controls.AddRange(new Control[]
+            {
+                lblTitle, redBadge, lblSub,
+                _heroPanel,
+                _lblHeroTitle, _lblHeroDesc,
+                statusPanel,
+                _btnToggleAdvanced,
+                _advancedPanel
+            });
+
+            this.AcceptButton = _btnConnect;
+
+            _animTimer = new Timer { Interval = 45 };
+            _animTimer.Tick += (s, e) =>
+            {
+                _animPhase = (_animPhase + 0.05f) % 1.0f;
+                _heroPanel.Invalidate();
+            };
+            _animTimer.Start();
+
+            _usbPollTimer = new Timer { Interval = 1500 };
+            _usbPollTimer.Tick += async (s, e) => await PollUsbAsync();
+            _usbPollTimer.Start();
+
+            this.FormClosed += (s, e) =>
+            {
+                if (_usbPollTimer != null) _usbPollTimer.Stop();
+                if (_animTimer != null) _animTimer.Stop();
+            };
+        }
+
+        private void HeroPanel_Paint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            int cx = _heroPanel.Width / 2;
+
+            using (var borderPen = new Pen(Color.FromArgb(42, 42, 48), 1f))
+            {
+                g.DrawRectangle(borderPen, 0, 0, _heroPanel.Width - 1, _heroPanel.Height - 1);
+            }
+
+            // Phone body (Nothing Phone 1 silhouette)
+            int pw = 66, ph = 114;
+            int px = cx - pw / 2, py = 18;
+            using (var bodyBrush = new SolidBrush(Color.FromArgb(18, 18, 22)))
+            using (var bodyPen = new Pen(Color.FromArgb(90, 90, 102), 1.8f))
+            using (var path = RoundedRect(new Rectangle(px, py, pw, ph), 12))
+            {
+                g.FillPath(bodyBrush, path);
+                g.DrawPath(bodyPen, path);
+            }
+
+            // Camera pill
+            using (var camPen = new Pen(Color.FromArgb(115, 115, 128), 1.4f))
+            using (var camPath = RoundedRect(new Rectangle(px + 8, py + 9, 13, 27), 6))
+            {
+                g.DrawPath(camPen, camPath);
+                g.DrawEllipse(camPen, px + 11, py + 12, 7, 7);
+                g.DrawEllipse(camPen, px + 11, py + 24, 7, 7);
+            }
+
+            // Red Nothing dot
+            using (var redBrush = new SolidBrush(_nothingRed))
+            {
+                g.FillEllipse(redBrush, px + pw - 16, py + 13, 5, 5);
+            }
+
+            // Signature Glyph Center C-Ring
+            int glyphAlpha = 140 + (int)(110 * Math.Sin(_animPhase * Math.PI * 2));
+            using (var glyphPen = new Pen(Color.FromArgb(glyphAlpha, 235, 235, 245), 2.4f))
+            {
+                glyphPen.StartCap = LineCap.Round;
+                glyphPen.EndCap = LineCap.Round;
+                g.DrawArc(glyphPen, cx - 15, py + 38, 30, 30, 35, 290);
+                g.DrawLine(glyphPen, cx, py + 84, cx, py + 98);
+                g.FillEllipse(new SolidBrush(Color.FromArgb(glyphAlpha, 235, 235, 245)), cx - 1.5f, py + 102, 3, 3);
+            }
+
+            // USB-C port at bottom of phone
+            int portY = py + ph;
+            using (var portBrush = new SolidBrush(Color.FromArgb(75, 75, 86)))
+            {
+                g.FillRectangle(portBrush, cx - 7, portY - 2, 14, 3);
+            }
+
+            // Animated USB-C plug
+            int travel = (int)(8 * Math.Sin(_animPhase * Math.PI));
+            int plugTop = portY + 14 - travel;
+
+            using (var cordPen = new Pen(Color.FromArgb(120, 120, 132), 3.2f))
+            {
+                g.DrawLine(cordPen, cx, plugTop + 22, cx, _heroPanel.Height - 4);
+            }
+
+            using (var tipBrush = new SolidBrush(Color.FromArgb(200, 200, 210)))
+            {
+                g.FillRectangle(tipBrush, cx - 5, plugTop, 10, 7);
+            }
+
+            using (var plugBrush = new SolidBrush(Color.FromArgb(52, 52, 60)))
+            using (var plugPen = new Pen(_currentAccent, 1.5f))
+            using (var plugPath = RoundedRect(new Rectangle(cx - 10, plugTop + 6, 20, 18), 4))
+            {
+                g.FillPath(plugBrush, plugPath);
+                g.DrawPath(plugPen, plugPath);
+            }
+        }
+
+        private static GraphicsPath RoundedRect(Rectangle bounds, int radius)
+        {
+            int d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        private void ToggleAdvanced()
+        {
+            _advancedExpanded = !_advancedExpanded;
+            _advancedPanel.Visible = _advancedExpanded;
+            _btnToggleAdvanced.Text = _advancedExpanded ? "Hide Manual Settings ▲" : "Manual IP / Port Settings ▾";
+            this.ClientSize = new Size(420, _advancedExpanded ? ExpandedHeight : CompactHeight);
+        }
+
+        private Label MakeLabel(string text, int x, int y)
+        {
+            return new Label
+            {
+                Text = text,
+                Location = new Point(x, y),
+                AutoSize = true,
+                ForeColor = _mutedColor,
+                Font = new Font("Segoe UI", 8.5f)
+            };
+        }
+
+        private TextBox MakeTextBox(string text, int x, int y, int width)
+        {
+            return new TextBox
+            {
+                Text = text,
+                Location = new Point(x, y),
+                Size = new Size(width, 26),
+                BackColor = _surfaceColor,
+                ForeColor = _textColor,
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Segoe UI", 9.2f)
+            };
+        }
+
+        private Button MakeButton(string text, int x, int y, int w, int h, bool primary)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = primary ? _nothingRed : Color.FromArgb(42, 42, 48),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 8.8f),
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = primary ? 0 : 1;
+            btn.FlatAppearance.BorderColor = _borderColor;
+            return btn;
+        }
+
+        private void SetStatus(string text, Color dotColor)
+        {
+            _lblStatus.Text = text;
+            _currentAccent = dotColor;
+            _statusDot.BackColor = dotColor;
+            _heroPanel.Invalidate();
+        }
+
+        private void AppendLog(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            _txtLog.Text = text.Trim();
+        }
+
+        private void SetBusy(bool busy)
+        {
+            _isBusy = busy;
+            _btnConnect.Enabled = !busy;
+            _btnPin5555.Enabled = !busy;
+            _btnScan.Enabled = !busy;
+            _btnUsb.Enabled = !busy;
+            _btnSave.Enabled = !busy;
+            _btnPair.Enabled = !busy;
+            _btnDisableWireless.Enabled = !busy;
+        }
+
+        private void SaveFieldsToConfig()
+        {
+            _config.Ip = _txtIp.Text.Trim();
+            _config.Port = _txtPort.Text.Trim();
+            _config.ScrcpyOpts = _txtOpts.Text.Trim();
+            _config.Save(_configPath);
+        }
+
+        private async Task PollUsbAsync()
+        {
+            if (!_chkAutoUsb.Checked || _isBusy || _usbPolling) return;
+            _usbPolling = true;
+            try
+            {
+                var usbResult = await Task.Run(() =>
+                {
+                    string dev = AdbHelper.FindUsbDevice(_adbPath);
+                    string unauth = string.IsNullOrEmpty(dev) ? AdbHelper.FindUsbDeviceByState(_adbPath, "unauthorized") : null;
+                    return Tuple.Create(dev, unauth);
+                });
+
+                if (!string.IsNullOrEmpty(usbResult.Item2))
+                {
+                    SetStatus("Please tap 'Allow USB debugging' on your phone!", Color.FromArgb(245, 158, 11));
+                    return;
+                }
+
+                string usb = usbResult.Item1;
+                if (!string.IsNullOrEmpty(usb) && _chkAutoUsb.Checked && !_isBusy)
+                {
+                    _usbPollTimer.Stop();
+                    SetBusy(true);
+                    _lblHeroTitle.Text = "USB Detected, Configuring...";
+                    SetStatus("Enabling wireless ADB (port 5555)...", Color.FromArgb(59, 130, 246));
+                    AppendLog("USB detected: " + usb + " -> enabling wireless mode...");
+
+                    string wirelessEp = await Task.Run(() => AdbHelper.EnableWirelessFromUsb(_adbPath, usb, _config, _configPath));
+                    if (!string.IsNullOrEmpty(wirelessEp))
+                    {
+                        _txtIp.Text = _config.Ip;
+                        _txtPort.Text = _config.Port;
+                        _lblHeroTitle.Text = "Wireless Connected!";
+                        SetStatus("Ready (" + wirelessEp + ")! You can unplug the cable.", Color.FromArgb(34, 197, 94));
+                        AppendLog("Wireless connected: " + wirelessEp);
+                        AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + wirelessEp + "\"", _config.ScrcpyOpts);
+                    }
+                    else
+                    {
+                        _lblHeroTitle.Text = "Launching via USB...";
+                        SetStatus("Wi-Fi unreachable, launching over USB...", Color.FromArgb(34, 197, 94));
+                        AppendLog("Wi-Fi unreachable, launching over USB.");
+                        AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", _config.ScrcpyOpts);
+                    }
+
+                    await Task.Delay(900);
+                    this.Close();
+                }
+            }
+            catch { }
+            finally
+            {
+                _usbPolling = false;
+            }
+        }
+
+        private async Task ScanMdnsAsync()
+        {
+            SetBusy(true);
+            SetStatus("Scanning mDNS for phone...", Color.FromArgb(59, 130, 246));
+            try
+            {
+                string found = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 3000, out code);
+                    return AdbHelper.DiscoverMdnsEndpoint(_adbPath);
+                });
+
+                if (!string.IsNullOrEmpty(found))
+                {
+                    int colon = found.LastIndexOf(':');
+                    if (colon > 0)
+                    {
+                        _txtIp.Text = found.Substring(0, colon);
+                        _txtPort.Text = found.Substring(colon + 1);
+                    }
+                    else
+                    {
+                        _txtIp.Text = found;
+                    }
+                    SetStatus("Found device: " + found, Color.FromArgb(34, 197, 94));
+                    AppendLog("mDNS found: " + found);
+                }
+                else
+                {
+                    SetStatus("No device found via mDNS.", Color.FromArgb(245, 158, 11));
+                    AppendLog("mDNS returned no devices.");
+                }
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task PairDeviceAsync()
+        {
+            string ip = _txtIp.Text.Trim();
+            string pairPort = _txtPairPort.Text.Trim();
+            string pairCode = _txtPairCode.Text.Trim();
+            if (string.IsNullOrEmpty(ip) || string.IsNullOrEmpty(pairPort) || string.IsNullOrEmpty(pairCode))
+            {
+                SetStatus("IP, Pairing Port, and Code are required.", Color.FromArgb(239, 68, 68));
+                return;
+            }
+
+            SetBusy(true);
+            SetStatus("Pairing " + ip + ":" + pairPort + "...", Color.FromArgb(59, 130, 246));
+            try
+            {
+                var result = await Task.Run(() =>
+                {
+                    int code;
+                    string outText = AdbHelper.RunProcess(_adbPath, "pair " + ip + ":" + pairPort + " " + pairCode, 6000, out code);
+                    return Tuple.Create(code, outText);
+                });
+
+                AppendLog("adb pair: " + result.Item2);
+                if (result.Item1 == 0 && result.Item2.IndexOf("Successfully paired", StringComparison.OrdinalIgnoreCase) >= 0)
+                    SetStatus("Paired successfully!", Color.FromArgb(34, 197, 94));
+                else
+                    SetStatus("Pairing failed.", Color.FromArgb(239, 68, 68));
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task SaveAndConnectAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_txtIp.Text) || string.IsNullOrWhiteSpace(_txtPort.Text))
+            {
+                SetStatus("Please enter a valid IP and Port.", Color.FromArgb(239, 68, 68));
+                return;
+            }
+
+            SaveFieldsToConfig();
+            string endpoint = _config.Endpoint;
+
+            SetBusy(true);
+            SetStatus("Connecting to " + endpoint + "...", Color.FromArgb(59, 130, 246));
+
+            try
+            {
+                var res = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 3000, out code);
+                    string outText = AdbHelper.RunProcess(_adbPath, "connect " + endpoint, 5000, out code);
+                    bool online = AdbHelper.IsDeviceOnline(_adbPath, endpoint);
+                    return Tuple.Create(online, outText);
+                });
+
+                AppendLog("adb connect " + endpoint + " -> " + res.Item2);
+                if (res.Item1)
+                {
+                    SetStatus("Connected! Launching scrcpy...", Color.FromArgb(34, 197, 94));
+                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + endpoint + "\"", _config.ScrcpyOpts);
+                    await Task.Delay(500);
+                    this.Close();
+                }
+                else
+                {
+                    SetStatus("Failed to connect: " + endpoint, Color.FromArgb(239, 68, 68));
+                }
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task Pin5555Async()
+        {
+            string ip = _txtIp.Text.Trim();
+            string port = _txtPort.Text.Trim();
+            SetBusy(true);
+            SetStatus("Pinning port 5555...", Color.FromArgb(59, 130, 246));
+
+            try
+            {
+                var res = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 3000, out code);
+
+                    string target = AdbHelper.FindUsbDevice(_adbPath);
+                    if (string.IsNullOrEmpty(target) && !string.IsNullOrEmpty(ip) && !string.IsNullOrEmpty(port))
+                    {
+                        string ep = ip + ":" + port;
+                        AdbHelper.RunProcess(_adbPath, "connect " + ep, 4000, out code);
+                        if (AdbHelper.IsDeviceOnline(_adbPath, ep))
+                            target = ep;
+                    }
+
+                    if (string.IsNullOrEmpty(target))
+                        return Tuple.Create(false, "Connect via USB or a valid IP:Port first.");
+
+                    string tcpipOut = AdbHelper.RunProcess(_adbPath, "-s \"" + target + "\" tcpip 5555", 5000, out code);
+                    if (code != 0)
+                        return Tuple.Create(false, "tcpip 5555 error: " + tcpipOut);
+
+                    System.Threading.Thread.Sleep(1500);
+                    if (!string.IsNullOrEmpty(ip))
+                        AdbHelper.RunProcess(_adbPath, "connect " + ip + ":5555", 4000, out code);
+
+                    return Tuple.Create(true, tcpipOut);
+                });
+
+                AppendLog("Pin 5555 -> " + res.Item2);
+                if (res.Item1)
+                {
+                    _txtPort.Text = "5555";
+                    SaveFieldsToConfig();
+                    SetStatus("Port pinned to 5555!", Color.FromArgb(34, 197, 94));
+                }
+                else
+                {
+                    SetStatus(res.Item2, Color.FromArgb(239, 68, 68));
+                }
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task DisableWirelessAsync()
+        {
+            SetBusy(true);
+            SetStatus("Disabling wireless ADB...", Color.FromArgb(59, 130, 246));
+
+            try
+            {
+                string ep = _txtIp.Text.Trim() + ":" + _txtPort.Text.Trim();
+                string msg = await Task.Run(() =>
+                {
+                    foreach (var p in Process.GetProcessesByName("scrcpy"))
+                    {
+                        try { p.Kill(); } catch { }
+                    }
+
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 3000, out code);
+
+                    string target = null;
+                    if (!string.IsNullOrWhiteSpace(_txtIp.Text) && AdbHelper.IsDeviceOnline(_adbPath, ep))
+                        target = ep;
+                    if (string.IsNullOrEmpty(target))
+                        target = AdbHelper.FindUsbDevice(_adbPath);
+
+                    string usbOut = "";
+                    if (!string.IsNullOrEmpty(target))
+                        usbOut = AdbHelper.RunProcess(_adbPath, "-s \"" + target + "\" usb", 4000, out code);
+
+                    string discOut = AdbHelper.RunProcess(_adbPath, "disconnect", 3000, out code);
+                    return string.IsNullOrEmpty(target)
+                        ? "No active device; ran adb disconnect. (" + discOut + ")"
+                        : "Switched to USB mode (" + target + "): " + usbOut;
+                });
+
+                SetStatus("Wireless disabled (switched to USB mode).", Color.FromArgb(245, 158, 11));
+                AppendLog(msg);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async Task LaunchUsbAsync()
+        {
+            SaveFieldsToConfig();
+            SetBusy(true);
+            SetStatus("Checking USB device...", Color.FromArgb(59, 130, 246));
+
+            try
+            {
+                string usb = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 3000, out code);
+                    return AdbHelper.FindUsbDevice(_adbPath);
+                });
+
+                if (!string.IsNullOrEmpty(usb))
+                {
+                    SetStatus("USB device found. Launching...", Color.FromArgb(34, 197, 94));
+                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", _config.ScrcpyOpts);
+                    await Task.Delay(500);
+                    this.Close();
+                }
+                else
+                {
+                    SetStatus("No USB device found.", Color.FromArgb(239, 68, 68));
+                }
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+    }
+}
