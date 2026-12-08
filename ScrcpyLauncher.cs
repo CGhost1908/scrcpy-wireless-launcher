@@ -885,7 +885,7 @@ namespace ScrcpyWirelessLauncher
         private bool _expanded = true;
 
         private const int ExpandedWidth = 188;
-        private const int ExpandedHeight = 330;
+        private const int ExpandedHeight = 362;
         private const int CollapsedWidth = 34;
         private const int CollapsedHeight = 34;
 
@@ -958,7 +958,8 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
                 Tuple.Create("Screen Off", "Alt+O", "__KEY__:%o"),
                 Tuple.Create("Screen On", "Shift+O", "__KEY__:%+o"),
-                Tuple.Create("Rotate", "Alt+R", "__ROTATE__")
+                Tuple.Create("Rotate", "Alt+R", "__ROTATE__"),
+                Tuple.Create("Fullscreen", "Alt+F", "__KEY__:%f")
             };
 
             for (int idx = 0; idx < actions.Length; idx++)
@@ -1076,6 +1077,12 @@ namespace ScrcpyWirelessLauncher
                     case 8: // Rotate
                         g.DrawArc(pen, x + 1, y + 1, 10, 10, 20, 270);
                         g.DrawLines(pen, new[] { new Point(x + 7, y + 1), new Point(x + 10, y + 2), new Point(x + 8, y + 5) });
+                        break;
+                    case 9: // Fullscreen
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 4), new Point(x + 1, y + 1), new Point(x + 4, y + 1) });
+                        g.DrawLines(pen, new[] { new Point(x + 8, y + 1), new Point(x + 11, y + 1), new Point(x + 11, y + 4) });
+                        g.DrawLines(pen, new[] { new Point(x + 1, y + 8), new Point(x + 1, y + 11), new Point(x + 4, y + 11) });
+                        g.DrawLines(pen, new[] { new Point(x + 8, y + 11), new Point(x + 11, y + 11), new Point(x + 11, y + 8) });
                         break;
                 }
             }
