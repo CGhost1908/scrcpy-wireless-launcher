@@ -15,6 +15,10 @@ namespace ScrcpyWirelessLauncher
     {
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         [STAThread]
         static void Main(string[] args)
@@ -74,19 +78,49 @@ namespace ScrcpyWirelessLauncher
             if (config.TrayEnabled)
                 EnsureTrayRunning();
 
-            if (!forceUi)
+            bool uiCreatedNew;
+            using (var uiMutex = new System.Threading.Mutex(true, "ScrcpyWirelessUiMutex", out uiCreatedNew))
             {
-                string failReason;
-                if (AdbHelper.TryAutoConnectAndLaunch(baseDir, config, configPath, out failReason))
+                if (!uiCreatedNew)
                 {
+                    FocusExistingWindow("ScrcpyLauncher");
                     return;
                 }
-                Application.Run(new MainForm(baseDir, config, failReason, true, false));
+
+                if (!forceUi)
+                {
+                    string failReason;
+                    if (AdbHelper.TryAutoConnectAndLaunch(baseDir, config, configPath, out failReason))
+                    {
+                        return;
+                    }
+                    Application.Run(new MainForm(baseDir, config, failReason, true, false));
+                }
+                else
+                {
+                    Application.Run(new MainForm(baseDir, config, "Settings mode. Plug in USB or edit connection details manually.", false, true));
+                }
             }
-            else
+        }
+
+        public static void FocusExistingWindow(string processName)
+        {
+            try
             {
-                Application.Run(new MainForm(baseDir, config, "Settings mode. Plug in USB or edit connection details manually.", false, true));
+                int selfId = Process.GetCurrentProcess().Id;
+                foreach (var p in Process.GetProcessesByName(processName))
+                {
+                    if (p.Id == selfId) continue;
+                    p.Refresh();
+                    if (p.MainWindowHandle != IntPtr.Zero)
+                    {
+                        ShowWindow(p.MainWindowHandle, 9);
+                        SetForegroundWindow(p.MainWindowHandle);
+                        return;
+                    }
+                }
             }
+            catch { }
         }
 
         public static void EnsureTrayRunning()
@@ -372,6 +406,20 @@ namespace ScrcpyWirelessLauncher
 
         public static void LaunchScrcpy(string baseDir, string targetArg, PhoneConfig config)
         {
+            foreach (var existing in Process.GetProcessesByName("scrcpy"))
+            {
+                try
+                {
+                    existing.Refresh();
+                    if (existing.MainWindowHandle != IntPtr.Zero)
+                    {
+                        Program.FocusExistingWindow("scrcpy");
+                        return;
+                    }
+                }
+                catch { }
+            }
+
             string scrcpyExe = Path.Combine(baseDir, "scrcpy.exe");
             string titleArg = !string.IsNullOrWhiteSpace(config.DeviceName)
                 ? " --window-title \"" + config.DeviceName.Replace("\"", "") + "\""
