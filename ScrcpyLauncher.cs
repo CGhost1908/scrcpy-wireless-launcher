@@ -618,12 +618,25 @@ namespace ScrcpyWirelessLauncher
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
-                using (var bgBrush = new SolidBrush(Color.FromArgb(24, 24, 28)))
+
+                // Crisp phone silhouette
+                using (var frameBrush = new SolidBrush(Color.FromArgb(244, 244, 245)))
+                using (var screenBrush = new SolidBrush(Color.FromArgb(24, 24, 28)))
+                using (var speakerPen = new Pen(Color.FromArgb(161, 161, 170), 1f))
+                {
+                    g.FillRectangle(frameBrush, 2, 1, 9, 14);
+                    g.FillRectangle(screenBrush, 3, 3, 7, 10);
+                    g.DrawLine(speakerPen, 5, 2, 7, 2);
+                }
+
+                // Bright status badge in bottom-right corner
+                using (var ringBrush = new SolidBrush(Color.FromArgb(16, 16, 18)))
                 using (var dotBrush = new SolidBrush(dotColor))
                 {
-                    g.FillEllipse(bgBrush, 1, 1, 14, 14);
-                    g.FillEllipse(dotBrush, 3, 3, 10, 10);
+                    g.FillEllipse(ringBrush, 7, 7, 9, 9);
+                    g.FillEllipse(dotBrush, 8, 8, 7, 7);
                 }
+
                 IntPtr newHandle = bmp.GetHicon();
                 Icon newIcon = Icon.FromHandle(newHandle);
                 _notifyIcon.Icon = newIcon;
