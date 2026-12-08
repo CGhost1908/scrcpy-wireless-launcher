@@ -956,7 +956,9 @@ namespace ScrcpyWirelessLauncher
         private Label _lblStatus;
         private Panel _statusDot;
         private Button _btnToggleAdvanced;
+        private Button _btnToggleShortcuts;
         private Panel _advancedPanel;
+        private Panel _shortcutsPanel;
 
         private TextBox _txtIp;
         private TextBox _txtPort;
@@ -988,6 +990,7 @@ namespace ScrcpyWirelessLauncher
         private bool _isBusy;
         private bool _usbPolling;
         private bool _advancedExpanded;
+        private bool _shortcutsExpanded;
         private bool _wirelessConnected;
         private Color _currentAccent = Color.FromArgb(245, 158, 11);
         private int _visualMode = 0; // 0 = WaitingUsb, 1 = ConnectedWireless, 2 = ConnectedUsb
@@ -1137,9 +1140,9 @@ namespace ScrcpyWirelessLauncher
             _btnToggleAdvanced.FlatAppearance.MouseOverBackColor = _cardColor;
             _btnToggleAdvanced.Click += (s, e) => ToggleAdvanced();
 
-            var btnShortcuts = new Button
+            _btnToggleShortcuts = new Button
             {
-                Text = "Shortcuts ?",
+                Text = "Shortcuts ▸",
                 UseMnemonic = false,
                 Location = new Point(288, 404),
                 Size = new Size(108, 30),
@@ -1149,13 +1152,63 @@ namespace ScrcpyWirelessLauncher
                 Font = new Font("Segoe UI", 8.8f),
                 Cursor = Cursors.Hand
             };
-            btnShortcuts.FlatAppearance.BorderSize = 0;
-            btnShortcuts.FlatAppearance.MouseOverBackColor = _cardColor;
-            btnShortcuts.Click += (s, e) =>
+            _btnToggleShortcuts.FlatAppearance.BorderSize = 0;
+            _btnToggleShortcuts.FlatAppearance.MouseOverBackColor = _cardColor;
+            _btnToggleShortcuts.Click += (s, e) => ToggleShortcuts();
+
+            // Collapsible Right-Side Shortcuts Panel
+            _shortcutsPanel = new Panel
             {
-                using (var dlg = new ShortcutsForm(_baseDir))
-                    dlg.ShowDialog(this);
+                Location = new Point(422, 18),
+                Size = new Size(204, 416),
+                BackColor = _cardColor,
+                Visible = false
             };
+            var lblScTitle = new Label
+            {
+                Text = "QUICK CONTROLS",
+                Font = new Font("Segoe UI Semibold", 9.5f),
+                ForeColor = _textColor,
+                Location = new Point(14, 12),
+                AutoSize = true
+            };
+            _shortcutsPanel.Controls.Add(lblScTitle);
+
+            var scActions = new[]
+            {
+                Tuple.Create("Home", "Alt+H", "input keyevent 3"),
+                Tuple.Create("Back", "Alt+B", "input keyevent 4"),
+                Tuple.Create("Recents", "Alt+S", "input keyevent 187"),
+                Tuple.Create("Power", "Alt+P", "input keyevent 26"),
+                Tuple.Create("Notifications", "Alt+N", "cmd statusbar expand-notifications"),
+                Tuple.Create("Volume +", "Alt+↑", "input keyevent 24"),
+                Tuple.Create("Volume -", "Alt+↓", "input keyevent 25"),
+                Tuple.Create("Sleep Screen", "Alt+O", "input keyevent 223"),
+                Tuple.Create("Wake Screen", "Shift+Alt+O", "input keyevent 224")
+            };
+            int scY = 42;
+            foreach (var item in scActions)
+            {
+                string labelText = item.Item1;
+                string hintText = item.Item2;
+                string adbCmd = item.Item3;
+                var scBtn = MakeButton(labelText + "   [" + hintText + "]", 12, scY, 180, 32, false);
+                scBtn.Font = new Font("Segoe UI", 8.5f);
+                scBtn.TextAlign = ContentAlignment.MiddleLeft;
+                scBtn.Padding = new Padding(6, 0, 0, 0);
+                scBtn.Click += async (s, e) => await SendShortcutActionAsync(labelText, adbCmd);
+                _shortcutsPanel.Controls.Add(scBtn);
+                scY += 37;
+            }
+            var lblScFoot = new Label
+            {
+                Text = "Alt+F Fullscreen • Ctrl+C/V Clipboard",
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = _mutedColor,
+                Location = new Point(12, 382),
+                Size = new Size(182, 24)
+            };
+            _shortcutsPanel.Controls.Add(lblScFoot);
 
             // Advanced Panel (collapsed by default)
             _advancedPanel = new Panel
@@ -1319,8 +1372,8 @@ namespace ScrcpyWirelessLauncher
                 _heroPanel,
                 _lblHeroTitle, _lblHeroDesc,
                 statusPanel,
-                _btnToggleAdvanced, btnShortcuts,
-                _advancedPanel
+                _btnToggleAdvanced, _btnToggleShortcuts,
+                _advancedPanel, _shortcutsPanel
             });
 
             this.AcceptButton = _btnConnect;
@@ -1478,12 +1531,46 @@ namespace ScrcpyWirelessLauncher
             return path;
         }
 
+        private void UpdateWindowSize()
+        {
+            this.ClientSize = new Size(
+                _shortcutsExpanded ? 644 : 420,
+                _advancedExpanded ? ExpandedHeight : CompactHeight);
+        }
+
         private void ToggleAdvanced()
         {
             _advancedExpanded = !_advancedExpanded;
             _advancedPanel.Visible = _advancedExpanded;
             _btnToggleAdvanced.Text = _advancedExpanded ? "Hide Manual Settings ▲" : "Manual IP / Port Settings ▾";
-            this.ClientSize = new Size(420, _advancedExpanded ? ExpandedHeight : CompactHeight);
+            UpdateWindowSize();
+        }
+
+        private void ToggleShortcuts()
+        {
+            _shortcutsExpanded = !_shortcutsExpanded;
+            _shortcutsPanel.Visible = _shortcutsExpanded;
+            _btnToggleShortcuts.Text = _shortcutsExpanded ? "Shortcuts ◂" : "Shortcuts ▸";
+            UpdateWindowSize();
+        }
+
+        private async Task SendShortcutActionAsync(string label, string shellCmd)
+        {
+            string ep = _txtIp.Text.Trim() + ":" + _txtPort.Text.Trim();
+            string outMsg = await Task.Run(() =>
+            {
+                int code;
+                string target = null;
+                if (!string.IsNullOrWhiteSpace(_txtIp.Text) && AdbHelper.IsDeviceOnline(_adbPath, ep))
+                    target = ep;
+                if (string.IsNullOrEmpty(target))
+                    target = AdbHelper.FindUsbDevice(_adbPath);
+                if (string.IsNullOrEmpty(target))
+                    return "No connected device.";
+                AdbHelper.RunProcess(_adbPath, "-s \"" + target + "\" shell " + shellCmd, 3000, out code);
+                return code == 0 ? "Sent: " + label : "Failed: " + label;
+            });
+            AppendLog(outMsg);
         }
 
         private Label MakeLabel(string text, int x, int y)
