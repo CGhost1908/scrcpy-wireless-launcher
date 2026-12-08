@@ -59,6 +59,7 @@ namespace ScrcpyWirelessLauncher
     {
         public string Ip = "192.168.1.100";
         public string Port = "5555";
+        public string DeviceName = "";
         public string ScrcpyOpts = "-m 1280 -b 3M --max-fps=60 --video-codec=h264 --video-buffer=150 --audio-buffer=150";
 
         public string Endpoint
@@ -83,6 +84,7 @@ namespace ScrcpyWirelessLauncher
                 var val = line.Substring(idx + 1).Trim();
                 if (key == "IP" && !string.IsNullOrEmpty(val)) cfg.Ip = val;
                 else if (key == "PORT" && !string.IsNullOrEmpty(val)) cfg.Port = val;
+                else if (key == "DEVICE_NAME") cfg.DeviceName = val;
                 else if (key == "SCRCPY_OPTS") cfg.ScrcpyOpts = val;
             }
             return cfg;
@@ -93,6 +95,8 @@ namespace ScrcpyWirelessLauncher
             var sb = new StringBuilder();
             sb.AppendLine("IP=" + Ip.Trim());
             sb.AppendLine("PORT=" + Port.Trim());
+            if (!string.IsNullOrWhiteSpace(DeviceName))
+                sb.AppendLine("DEVICE_NAME=" + DeviceName.Trim());
             sb.AppendLine("SCRCPY_OPTS=" + ScrcpyOpts.Trim());
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         }
@@ -239,10 +243,65 @@ namespace ScrcpyWirelessLauncher
             return null;
         }
 
-        public static void LaunchScrcpy(string baseDir, string targetArg, string scrcpyOpts)
+        public static string GetDeviceDisplayName(string adbPath, string serial)
+        {
+            string[] props = new[]
+            {
+                "ro.product.marketname",
+                "ro.product.vendor.marketname",
+                "ro.product.odm.marketname",
+                "ro.product.model"
+            };
+            foreach (var prop in props)
+            {
+                int code;
+                string val = RunProcess(adbPath, "-s \"" + serial + "\" shell getprop " + prop, 2500, out code);
+                if (code == 0 && !string.IsNullOrWhiteSpace(val))
+                {
+                    string clean = SanitizeFileName(val.Trim());
+                    if (!string.IsNullOrEmpty(clean))
+                        return clean;
+                }
+            }
+            return "Android Phone";
+        }
+
+        public static string SanitizeFileName(string name)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars())
+                name = name.Replace(c, ' ');
+            return Regex.Replace(name, @"\s+", " ").Trim();
+        }
+
+        public static void EnsureDeviceNameConfirmed(string baseDir, string adbPath, string serial, PhoneConfig config, string configPath, Form owner)
+        {
+            if (!string.IsNullOrWhiteSpace(config.DeviceName))
+                return;
+
+            string detected = GetDeviceDisplayName(adbPath, serial);
+            using (var dlg = new DeviceNameForm(baseDir, detected))
+            {
+                DialogResult dr = owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog();
+                if (dr == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedName))
+                {
+                    string newName = SanitizeFileName(dlg.SelectedName);
+                    if (!string.IsNullOrEmpty(newName))
+                    {
+                        ShortcutHelper.UpdateStartMenuShortcuts(baseDir, config.DeviceName, newName);
+                        config.DeviceName = newName;
+                        config.Save(configPath);
+                    }
+                }
+            }
+        }
+
+        public static void LaunchScrcpy(string baseDir, string targetArg, PhoneConfig config)
         {
             string scrcpyExe = Path.Combine(baseDir, "scrcpy.exe");
-            string args = targetArg + " " + scrcpyOpts;
+            string titleArg = !string.IsNullOrWhiteSpace(config.DeviceName)
+                ? " --window-title \"" + config.DeviceName.Replace("\"", "") + "\""
+                : "";
+            string args = targetArg + titleArg + " " + config.ScrcpyOpts;
             var psi = new ProcessStartInfo
             {
                 FileName = scrcpyExe,
@@ -267,7 +326,8 @@ namespace ScrcpyWirelessLauncher
                 RunProcess(adbPath, "connect " + mdns, 4000, out code);
                 if (IsDeviceOnline(adbPath, mdns))
                 {
-                    LaunchScrcpy(baseDir, "-s \"" + mdns + "\"", config.ScrcpyOpts);
+                    EnsureDeviceNameConfirmed(baseDir, adbPath, mdns, config, configPath, null);
+                    LaunchScrcpy(baseDir, "-s \"" + mdns + "\"", config);
                     failReason = null;
                     return true;
                 }
@@ -278,7 +338,8 @@ namespace ScrcpyWirelessLauncher
             RunProcess(adbPath, "connect " + saved, 4000, out code);
             if (IsDeviceOnline(adbPath, saved))
             {
-                LaunchScrcpy(baseDir, "-s \"" + saved + "\"", config.ScrcpyOpts);
+                EnsureDeviceNameConfirmed(baseDir, adbPath, saved, config, configPath, null);
+                LaunchScrcpy(baseDir, "-s \"" + saved + "\"", config);
                 failReason = null;
                 return true;
             }
@@ -289,13 +350,174 @@ namespace ScrcpyWirelessLauncher
             {
                 string wirelessEndpoint = EnableWirelessFromUsb(adbPath, usbSerial, config, configPath);
                 string target = !string.IsNullOrEmpty(wirelessEndpoint) ? wirelessEndpoint : usbSerial;
-                LaunchScrcpy(baseDir, "-s \"" + target + "\"", config.ScrcpyOpts);
+                EnsureDeviceNameConfirmed(baseDir, adbPath, target, config, configPath, null);
+                LaunchScrcpy(baseDir, "-s \"" + target + "\"", config);
                 failReason = null;
                 return true;
             }
 
             failReason = "Waiting for USB cable...";
             return false;
+        }
+    }
+
+    static class ShortcutHelper
+    {
+        public static void UpdateStartMenuShortcuts(string baseDir, string oldName, string newName)
+        {
+            if (string.IsNullOrWhiteSpace(newName)) return;
+
+            string smDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                @"Microsoft\Windows\Start Menu\Programs");
+            if (!Directory.Exists(smDir)) return;
+
+            string[] oldPrefixes = new[]
+            {
+                "scrcpy Wireless",
+                "Nothing Phone (1)",
+                oldName
+            };
+            foreach (var prefix in oldPrefixes)
+            {
+                if (string.IsNullOrWhiteSpace(prefix) || string.Equals(prefix, newName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                TryDelete(Path.Combine(smDir, prefix + ".lnk"));
+                TryDelete(Path.Combine(smDir, prefix + " Settings.lnk"));
+            }
+
+            string exePath = Path.Combine(baseDir, "ScrcpyLauncher.exe");
+            string icoPath = Path.Combine(baseDir, "nothing-phone-1.ico");
+
+            CreateShortcut(Path.Combine(smDir, newName + ".lnk"), exePath, "", baseDir, icoPath, newName + " - scrcpy");
+            CreateShortcut(Path.Combine(smDir, newName + " Settings.lnk"), exePath, "--ui", baseDir, icoPath, newName + " Connection Settings");
+        }
+
+        private static void TryDelete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
+
+        private static void CreateShortcut(string lnkPath, string targetPath, string args, string workDir, string iconPath, string desc)
+        {
+            try
+            {
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return;
+                object shell = Activator.CreateInstance(shellType);
+                object sc = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+                Type scType = sc.GetType();
+                scType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { targetPath });
+                scType.InvokeMember("Arguments", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { args });
+                scType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { workDir });
+                if (File.Exists(iconPath))
+                    scType.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { iconPath + ",0" });
+                scType.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { desc });
+                scType.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, sc, null);
+                Marshal.ReleaseComObject(sc);
+                Marshal.ReleaseComObject(shell);
+            }
+            catch { }
+        }
+    }
+
+    class DeviceNameForm : Form
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private readonly TextBox _txtName;
+        public string SelectedName { get { return _txtName.Text.Trim(); } }
+
+        public DeviceNameForm(string baseDir, string detectedName)
+        {
+            this.Text = "Device Name";
+            this.ClientSize = new Size(370, 158);
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.StartPosition = FormStartPosition.CenterScreen;
+            this.BackColor = Color.FromArgb(16, 16, 18);
+            this.ForeColor = Color.FromArgb(244, 244, 245);
+            this.Font = new Font("Segoe UI", 9.5f);
+
+            string iconPath = Path.Combine(baseDir, "nothing-phone-1.ico");
+            if (File.Exists(iconPath))
+            {
+                try { this.Icon = new Icon(iconPath); } catch { }
+            }
+
+            var lblTitle = new Label
+            {
+                Text = "Confirm Device Name",
+                Font = new Font("Segoe UI Semibold", 11f),
+                ForeColor = Color.FromArgb(244, 244, 245),
+                Location = new Point(20, 16),
+                AutoSize = true
+            };
+            var lblHint = new Label
+            {
+                Text = "Used for Start Menu shortcuts & scrcpy window title:",
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = Color.FromArgb(161, 161, 170),
+                Location = new Point(20, 42),
+                AutoSize = true
+            };
+
+            _txtName = new TextBox
+            {
+                Text = detectedName ?? "Android Phone",
+                Location = new Point(20, 66),
+                Size = new Size(330, 26),
+                BackColor = Color.FromArgb(32, 32, 38),
+                ForeColor = Color.FromArgb(244, 244, 245),
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Segoe UI", 9.5f)
+            };
+
+            var btnSave = new Button
+            {
+                Text = "Save & Apply",
+                Location = new Point(20, 106),
+                Size = new Size(216, 32),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(215, 25, 33),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 9f),
+                DialogResult = DialogResult.OK,
+                Cursor = Cursors.Hand
+            };
+            btnSave.FlatAppearance.BorderSize = 0;
+
+            var btnSkip = new Button
+            {
+                Text = "Skip",
+                Location = new Point(244, 106),
+                Size = new Size(106, 32),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(42, 42, 48),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 9f),
+                DialogResult = DialogResult.Cancel,
+                Cursor = Cursors.Hand
+            };
+            btnSkip.FlatAppearance.BorderSize = 1;
+            btnSkip.FlatAppearance.BorderColor = Color.FromArgb(52, 52, 60);
+
+            this.Controls.AddRange(new Control[] { lblTitle, lblHint, _txtName, btnSave, btnSkip });
+            this.AcceptButton = btnSave;
+            this.CancelButton = btnSkip;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+            }
+            catch { }
         }
     }
 
@@ -340,6 +562,7 @@ namespace ScrcpyWirelessLauncher
         private Button _btnSave;
         private Button _btnPair;
         private Button _btnDisableWireless;
+        private Button _btnRenameDevice;
         private CheckBox _chkAutoUsb;
 
         private Timer _usbPollTimer;
@@ -550,9 +773,12 @@ namespace ScrcpyWirelessLauncher
                 AppendLog("Saved: " + _config.Endpoint);
             };
 
-            _btnDisableWireless = MakeButton("Disconnect & Disable Wireless (USB Mode)", 0, 232, 372, 30, false);
+            _btnDisableWireless = MakeButton("Disconnect & Disable Wireless", 0, 232, 246, 30, false);
             _btnDisableWireless.ForeColor = Color.FromArgb(252, 165, 165);
             _btnDisableWireless.Click += async (s, e) => await DisableWirelessAsync();
+
+            _btnRenameDevice = MakeButton("Rename Device", 252, 232, 120, 30, false);
+            _btnRenameDevice.Click += (s, e) => RenameDeviceManual();
 
             _chkAutoUsb = new CheckBox
             {
@@ -583,7 +809,7 @@ namespace ScrcpyWirelessLauncher
                 lblOpts, _txtOpts,
                 pairBox,
                 _btnConnect, _btnPin5555, _btnUsb, _btnSave,
-                _btnDisableWireless,
+                _btnDisableWireless, _btnRenameDevice,
                 _chkAutoUsb, _txtLog
             });
 
@@ -785,6 +1011,27 @@ namespace ScrcpyWirelessLauncher
             _btnSave.Enabled = !busy;
             _btnPair.Enabled = !busy;
             _btnDisableWireless.Enabled = !busy;
+            _btnRenameDevice.Enabled = !busy;
+        }
+
+        private void RenameDeviceManual()
+        {
+            string current = string.IsNullOrWhiteSpace(_config.DeviceName) ? "Android Phone" : _config.DeviceName;
+            using (var dlg = new DeviceNameForm(_baseDir, current))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedName))
+                {
+                    string newName = AdbHelper.SanitizeFileName(dlg.SelectedName);
+                    if (!string.IsNullOrEmpty(newName))
+                    {
+                        ShortcutHelper.UpdateStartMenuShortcuts(_baseDir, _config.DeviceName, newName);
+                        _config.DeviceName = newName;
+                        _config.Save(_configPath);
+                        SetStatus("Renamed shortcuts to: " + newName, Color.FromArgb(34, 197, 94));
+                        AppendLog("Device renamed: " + newName);
+                    }
+                }
+            }
         }
 
         private void SaveFieldsToConfig()
@@ -831,14 +1078,16 @@ namespace ScrcpyWirelessLauncher
                         _lblHeroTitle.Text = "Wireless Connected!";
                         SetStatus("Ready (" + wirelessEp + ")! You can unplug the cable.", Color.FromArgb(34, 197, 94));
                         AppendLog("Wireless connected: " + wirelessEp);
-                        AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + wirelessEp + "\"", _config.ScrcpyOpts);
+                        AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, wirelessEp, _config, _configPath, this);
+                        AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + wirelessEp + "\"", _config);
                     }
                     else
                     {
                         _lblHeroTitle.Text = "Launching via USB...";
                         SetStatus("Wi-Fi unreachable, launching over USB...", Color.FromArgb(34, 197, 94));
                         AppendLog("Wi-Fi unreachable, launching over USB.");
-                        AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", _config.ScrcpyOpts);
+                        AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, usb, _config, _configPath, this);
+                        AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", _config);
                     }
 
                     await Task.Delay(900);
@@ -955,7 +1204,8 @@ namespace ScrcpyWirelessLauncher
                 if (res.Item1)
                 {
                     SetStatus("Connected! Launching scrcpy...", Color.FromArgb(34, 197, 94));
-                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + endpoint + "\"", _config.ScrcpyOpts);
+                    AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, endpoint, _config, _configPath, this);
+                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + endpoint + "\"", _config);
                     await Task.Delay(500);
                     this.Close();
                 }
@@ -1086,7 +1336,8 @@ namespace ScrcpyWirelessLauncher
                 if (!string.IsNullOrEmpty(usb))
                 {
                     SetStatus("USB device found. Launching...", Color.FromArgb(34, 197, 94));
-                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", _config.ScrcpyOpts);
+                    AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, usb, _config, _configPath, this);
+                    AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", _config);
                     await Task.Delay(500);
                     this.Close();
                 }
