@@ -56,7 +56,8 @@ namespace ScrcpyWirelessLauncher
                 return;
             }
 
-            EnsureTrayRunning();
+            if (config.TrayEnabled)
+                EnsureTrayRunning();
 
             if (!forceUi)
             {
@@ -73,7 +74,7 @@ namespace ScrcpyWirelessLauncher
             }
         }
 
-        private static void EnsureTrayRunning()
+        public static void EnsureTrayRunning()
         {
             try
             {
@@ -95,6 +96,20 @@ namespace ScrcpyWirelessLauncher
             }
             catch { }
         }
+
+        public static void StopTrayRunning()
+        {
+            try
+            {
+                System.Threading.EventWaitHandle evt;
+                if (System.Threading.EventWaitHandle.TryOpenExisting("ScrcpyWirelessTrayExit", out evt))
+                {
+                    evt.Set();
+                    evt.Dispose();
+                }
+            }
+            catch { }
+        }
     }
 
     class PhoneConfig
@@ -102,6 +117,7 @@ namespace ScrcpyWirelessLauncher
         public string Ip = "192.168.1.100";
         public string Port = "5555";
         public string DeviceName = "";
+        public bool TrayEnabled = true;
         public string ScrcpyOpts = "-m 1280 -b 3M --max-fps=60 --video-codec=h264 --video-buffer=150 --audio-buffer=150";
 
         public string Endpoint
@@ -127,6 +143,7 @@ namespace ScrcpyWirelessLauncher
                 if (key == "IP" && !string.IsNullOrEmpty(val)) cfg.Ip = val;
                 else if (key == "PORT" && !string.IsNullOrEmpty(val)) cfg.Port = val;
                 else if (key == "DEVICE_NAME") cfg.DeviceName = val;
+                else if (key == "TRAY_ENABLED") cfg.TrayEnabled = !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase);
                 else if (key == "SCRCPY_OPTS") cfg.ScrcpyOpts = val;
             }
             return cfg;
@@ -139,6 +156,7 @@ namespace ScrcpyWirelessLauncher
             sb.AppendLine("PORT=" + Port.Trim());
             if (!string.IsNullOrWhiteSpace(DeviceName))
                 sb.AppendLine("DEVICE_NAME=" + DeviceName.Trim());
+            sb.AppendLine("TRAY_ENABLED=" + (TrayEnabled ? "true" : "false"));
             sb.AppendLine("SCRCPY_OPTS=" + ScrcpyOpts.Trim());
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         }
@@ -576,6 +594,8 @@ namespace ScrcpyWirelessLauncher
         private readonly ToolStripMenuItem _statusItem;
         private readonly ToolStripMenuItem _autoUsbItem;
         private readonly Timer _pollTimer;
+        private readonly Timer _exitWatchTimer;
+        private readonly System.Threading.EventWaitHandle _exitEvent;
         private IntPtr _currentIconHandle = IntPtr.Zero;
         private bool _polling;
         private string _lastState = "";
@@ -619,6 +639,15 @@ namespace ScrcpyWirelessLauncher
             _pollTimer = new Timer { Interval = 4000 };
             _pollTimer.Tick += async (s, e) => await PollStatusAsync();
             _pollTimer.Start();
+
+            _exitEvent = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, "ScrcpyWirelessTrayExit");
+            _exitWatchTimer = new Timer { Interval = 400 };
+            _exitWatchTimer.Tick += (s, e) =>
+            {
+                if (_exitEvent.WaitOne(0))
+                    ExitTray();
+            };
+            _exitWatchTimer.Start();
 
             // Initial check immediately
             var initTimer = new Timer { Interval = 150 };
@@ -778,6 +807,8 @@ namespace ScrcpyWirelessLauncher
         private void ExitTray()
         {
             _pollTimer.Stop();
+            _exitWatchTimer.Stop();
+            _exitEvent.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             if (_currentIconHandle != IntPtr.Zero)
@@ -839,6 +870,7 @@ namespace ScrcpyWirelessLauncher
         private Button _btnWirelessToggle;
         private Button _btnRenameDevice;
         private CheckBox _chkAutoUsb;
+        private CheckBox _chkTrayEnabled;
 
         private Timer _usbPollTimer;
         private Timer _animTimer;
@@ -859,7 +891,7 @@ namespace ScrcpyWirelessLauncher
         private readonly Color _nothingRed = Color.FromArgb(215, 25, 33);
 
         private const int CompactHeight = 450;
-        private const int ExpandedHeight = 825;
+        private const int ExpandedHeight = 847;
 
         public MainForm(string baseDir, PhoneConfig config, string initialStatus, bool autoWatchUsb, bool startExpanded)
         {
@@ -998,7 +1030,7 @@ namespace ScrcpyWirelessLauncher
             _advancedPanel = new Panel
             {
                 Location = new Point(24, 442),
-                Size = new Size(372, 370),
+                Size = new Size(372, 392),
                 BackColor = _bgColor,
                 Visible = startExpanded
             };
@@ -1101,9 +1133,34 @@ namespace ScrcpyWirelessLauncher
                 Font = new Font("Segoe UI", 8.3f)
             };
 
+            _chkTrayEnabled = new CheckBox
+            {
+                Text = "Show system tray status icon",
+                Checked = _config.TrayEnabled,
+                Location = new Point(0, 340),
+                AutoSize = true,
+                ForeColor = _textColor,
+                Font = new Font("Segoe UI", 8.3f)
+            };
+            _chkTrayEnabled.CheckedChanged += (s, e) =>
+            {
+                _config.TrayEnabled = _chkTrayEnabled.Checked;
+                _config.Save(_configPath);
+                if (_config.TrayEnabled)
+                {
+                    Program.EnsureTrayRunning();
+                    SetStatus("System tray icon enabled.", Color.FromArgb(34, 197, 94));
+                }
+                else
+                {
+                    Program.StopTrayRunning();
+                    SetStatus("System tray icon disabled.", Color.FromArgb(245, 158, 11));
+                }
+            };
+
             _txtLog = new TextBox
             {
-                Location = new Point(0, 340),
+                Location = new Point(0, 364),
                 Size = new Size(372, 24),
                 ReadOnly = true,
                 BackColor = Color.FromArgb(14, 14, 16),
@@ -1122,7 +1179,7 @@ namespace ScrcpyWirelessLauncher
                 pairBox,
                 _btnConnect, _btnPin5555, _btnUsb, _btnDefaults, _btnSave,
                 _btnWirelessToggle, _btnRenameDevice,
-                _chkAutoUsb, _txtLog
+                _chkAutoUsb, _chkTrayEnabled, _txtLog
             });
 
             this.Controls.AddRange(new Control[]
