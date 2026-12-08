@@ -5,8 +5,8 @@ if (-not (Test-Path $csc)) {
     throw "csc.exe not found at $csc"
 }
 
-$outExe = Join-Path $PSScriptRoot "NothingPhoneLauncher.exe"
-$srcCs  = Join-Path $PSScriptRoot "NothingPhoneLauncher.cs"
+$outExe = Join-Path $PSScriptRoot "ScrcpyLauncher.exe"
+$srcCs  = Join-Path $PSScriptRoot "ScrcpyLauncher.cs"
 $ico    = Join-Path $PSScriptRoot "nothing-phone-1.ico"
 
 $args = @(

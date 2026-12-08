@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace NothingPhoneLauncher
+namespace ScrcpyWirelessLauncher
 {
     static class Program
     {
@@ -242,7 +242,7 @@ namespace NothingPhoneLauncher
         public static void LaunchScrcpy(string baseDir, string targetArg, string scrcpyOpts)
         {
             string scrcpyExe = Path.Combine(baseDir, "scrcpy.exe");
-            string args = targetArg + " --window-title \"Nothing Phone (1)\" " + scrcpyOpts;
+            string args = targetArg + " " + scrcpyOpts;
             var psi = new ProcessStartInfo
             {
                 FileName = scrcpyExe,
@@ -385,7 +385,7 @@ namespace NothingPhoneLauncher
 
         private void InitializeUi(string initialStatus, bool autoWatchUsb, bool startExpanded)
         {
-            this.Text = "Nothing Phone (1)";
+            this.Text = "scrcpy Wireless";
             this.ClientSize = new Size(420, startExpanded ? ExpandedHeight : CompactHeight);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -403,7 +403,7 @@ namespace NothingPhoneLauncher
             // Header
             var lblTitle = new Label
             {
-                Text = "NOTHING PHONE (1)",
+                Text = "SCRCPY WIRELESS",
                 Font = new Font("Segoe UI Semibold", 11.5f),
                 ForeColor = _textColor,
                 Location = new Point(24, 18),
@@ -411,7 +411,7 @@ namespace NothingPhoneLauncher
             };
             var redBadge = new Panel
             {
-                Location = new Point(182, 24),
+                Location = new Point(168, 24),
                 Size = new Size(8, 8),
                 BackColor = _nothingRed
             };

@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $installDir = Join-Path $env:LOCALAPPDATA "Programs\scrcpy"
-$repoRaw    = "https://raw.githubusercontent.com/CGhost1908/nothing-phone-scrcpy-launcher/master"
+$repoRaw    = "https://raw.githubusercontent.com/CGhost1908/scrcpy-wireless-launcher/master"
 $csc        = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 if (-not (Test-Path $csc)) {
@@ -15,7 +15,7 @@ $scrcpyExe = Join-Path $installDir "scrcpy.exe"
 $adbExe    = Join-Path $installDir "adb.exe"
 if (-not (Test-Path $scrcpyExe) -or -not (Test-Path $adbExe)) {
     Write-Host "Downloading latest scrcpy..." -ForegroundColor Cyan
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "nothing-phone-scrcpy-launcher" }
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "scrcpy-wireless-launcher" }
     $asset = $release.assets | Where-Object { $_.name -match "^scrcpy-win64-.*\.zip$" } | Select-Object -First 1
     if (-not $asset) {
         throw "Could not find scrcpy-win64 zip in latest release."
@@ -40,19 +40,19 @@ if (-not (Test-Path $scrcpyExe) -or -not (Test-Path $adbExe)) {
 }
 
 # 2. Download launcher source and icon
-Write-Host "Downloading Nothing Phone (1) Launcher..." -ForegroundColor Cyan
-$csPath  = Join-Path $installDir "NothingPhoneLauncher.cs"
+Write-Host "Downloading scrcpy Wireless Launcher..." -ForegroundColor Cyan
+$csPath  = Join-Path $installDir "ScrcpyLauncher.cs"
 $icoPath = Join-Path $installDir "nothing-phone-1.ico"
-$exePath = Join-Path $installDir "NothingPhoneLauncher.exe"
+$exePath = Join-Path $installDir "ScrcpyLauncher.exe"
 
-Invoke-WebRequest -Uri "$repoRaw/NothingPhoneLauncher.cs" -OutFile $csPath -UseBasicParsing
+Invoke-WebRequest -Uri "$repoRaw/ScrcpyLauncher.cs" -OutFile $csPath -UseBasicParsing
 Invoke-WebRequest -Uri "$repoRaw/nothing-phone-1.ico" -OutFile $icoPath -UseBasicParsing
 
-# 3. Stop running instance if any, then compile
-Get-Process NothingPhoneLauncher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# 3. Stop running instances if any, then compile
+Get-Process ScrcpyLauncher, NothingPhoneLauncher -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 250
 
-Write-Host "Building NothingPhoneLauncher.exe..." -ForegroundColor Cyan
+Write-Host "Building ScrcpyLauncher.exe..." -ForegroundColor Cyan
 & $csc /nologo /target:winexe /optimize+ "/win32icon:$icoPath" "/out:$exePath" "$csPath"
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation failed with exit code $LASTEXITCODE"
@@ -63,21 +63,21 @@ Write-Host "Creating Start Menu shortcuts..." -ForegroundColor Cyan
 $smDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 $shell = New-Object -ComObject WScript.Shell
 
-$sc1 = $shell.CreateShortcut((Join-Path $smDir "Nothing Phone (1).lnk"))
+$sc1 = $shell.CreateShortcut((Join-Path $smDir "scrcpy Wireless.lnk"))
 $sc1.TargetPath       = $exePath
 $sc1.Arguments        = ""
 $sc1.WorkingDirectory = $installDir
 $sc1.IconLocation     = "$icoPath,0"
-$sc1.Description      = "Nothing Phone (1) - scrcpy"
+$sc1.Description      = "scrcpy Wireless Launcher"
 $sc1.Save()
 
-$sc2 = $shell.CreateShortcut((Join-Path $smDir "Nothing Phone (1) Settings.lnk"))
+$sc2 = $shell.CreateShortcut((Join-Path $smDir "scrcpy Wireless Settings.lnk"))
 $sc2.TargetPath       = $exePath
 $sc2.Arguments        = "--ui"
 $sc2.WorkingDirectory = $installDir
 $sc2.IconLocation     = "$icoPath,0"
-$sc2.Description      = "Nothing Phone (1) Connection Settings"
+$sc2.Description      = "scrcpy Wireless Connection Settings"
 $sc2.Save()
 
 Write-Host ""
-Write-Host "Done! Open 'Nothing Phone (1)' from the Start Menu." -ForegroundColor Green
+Write-Host "Done! Open 'scrcpy Wireless' from the Start Menu." -ForegroundColor Green
