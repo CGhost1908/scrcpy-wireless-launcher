@@ -471,6 +471,7 @@ namespace ScrcpyWirelessLauncher
                 CreateNoWindow = true,
                 WorkingDirectory = baseDir
             };
+            psi.EnvironmentVariables["SCRCPY_ICON_DIR"] = baseDir.TrimEnd('\\');
             Process proc = Process.Start(psi);
             if (proc != null)
             {
