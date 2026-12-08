@@ -1,8 +1,49 @@
+<div align="center">
+
 # scrcpy Wireless Launcher
 
-A lightweight, zero-dependency Windows GUI launcher for [scrcpy](https://github.com/Genymobile/scrcpy) compatible with **all Android devices** (Pixel, Samsung, Xiaomi, Nothing, OnePlus, etc.).
+**Zero-dependency Windows GUI launcher & tray monitor for [scrcpy](https://github.com/Genymobile/scrcpy)**  
+Automatic USB-to-wireless (`tcpip 5555`) setup for **all Android devices**.
 
-Instead of silently failing when wireless ADB isn't connected (e.g. after a phone reboot or port change), it opens a clean dark-mode prompt asking you to plug in a USB cable—then automatically enables wireless ADB (`tcpip 5555`), detects your phone's Wi-Fi IP, saves it, and launches `scrcpy` wirelessly so you can unplug the cable right away.
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows)
+![.NET Framework 4.x](https://img.shields.io/badge/.NET%20Framework-4.x%20(Built--in)-512BD4?style=flat-square)
+![Android](https://img.shields.io/badge/Android-All%20Devices-3DDC84?style=flat-square&logo=android&logoColor=white)
+
+</div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <strong>1. Waiting for USB</strong><br/>
+      <sub>Prompts when wireless isn't reachable</sub><br/><br/>
+      <img src="docs/screenshots/usb-prompt.png" alt="Waiting for USB" width="260"/>
+    </td>
+    <td align="center" width="33%">
+      <strong>2. USB Connected</strong><br/>
+      <sub>Auto-configures Wi-Fi IP &amp; port 5555</sub><br/><br/>
+      <img src="docs/screenshots/usb-connected.png" alt="USB Connected" width="260"/>
+    </td>
+    <td align="center" width="33%">
+      <strong>3. Wireless Active</strong><br/>
+      <sub>Unplug cable &amp; mirror wirelessly</sub><br/><br/>
+      <img src="docs/screenshots/wireless-connected.png" alt="Wireless Connected" width="260"/>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Expanded Settings View (click to preview)</strong></summary>
+<br/>
+<p align="center">
+  <img src="docs/screenshots/settings-view.png" alt="Settings View" width="340"/>
+</p>
+</details>
+
+---
 
 ## Quick Install (One Command)
 
@@ -12,42 +53,52 @@ Open **PowerShell** on Windows 10/11 and run:
 irm https://raw.githubusercontent.com/CGhost1908/scrcpy-wireless-launcher/master/install.ps1 | iex
 ```
 
-This automatically:
-- Downloads the latest `scrcpy` + `adb` (if not already installed) into `%LOCALAPPDATA%\Programs\scrcpy`
-- Downloads and compiles `ScrcpyLauncher.exe` using Windows' built-in C# compiler
-- Creates **scrcpy Wireless** and **scrcpy Wireless Settings** shortcuts in your Start Menu, plus a **scrcpy Wireless Tray** startup shortcut (`--tray`) showing live status: **Green** (wireless), **Blue** (USB), **Gray** (disconnected)
+What it does automatically:
+- Downloads the latest Windows `scrcpy` + `adb` into `%LOCALAPPDATA%\Programs\scrcpy` (if not already present)
+- Downloads and compiles `ScrcpyLauncher.exe` using Windows' built-in C# compiler (`csc.exe`)
+- Creates **scrcpy Wireless** and **scrcpy Wireless Settings** in your Start Menu
+- Adds **scrcpy Wireless Tray** (`--tray`) to Windows Startup and starts it immediately
+
+---
 
 ## Features
 
-- **Silent auto-connect:** Tries `adb mdns services`, then your saved `IP:Port`, then USB. If connected, launches `scrcpy` immediately with no window.
-- **Plug-and-play USB fallback:** When wireless isn't available, displays an animated phone + USB-C prompt and polls for USB every 1.5s.
-- **Automatic wireless setup:** As soon as you plug in a USB cable (with USB Debugging enabled), it:
-  1. Reads the phone's Wi-Fi IP (`wlan0`)
-  2. Runs `adb tcpip 5555`
-  3. Saves `IP` and `PORT=5555` to `phone-config.ini`
-  4. Connects wirelessly and launches `scrcpy` so you can unplug the cable
-- **Manual controls (collapsible):** Expand **Manual IP / Port Settings** for mDNS scanning, Android 11+ wireless pairing (`adb pair`), custom `scrcpy` arguments, **Pin 5555**, and **Disconnect & Disable Wireless (`adb usb`)**.
+- **Silent Auto-Connect:** Tries `adb mdns services`, then your saved `IP:Port`, then USB. If reachable, launches `scrcpy` immediately with no extra window.
+- **Plug-and-Play USB-to-Wireless:** When wireless isn't active (e.g. after a phone reboot), plug in your USB cable—it automatically reads your phone's `wlan0` IP, runs `adb tcpip 5555`, saves `phone-config.ini`, and launches `scrcpy` wirelessly so you can unplug the cable right away.
+- **Auto Device Naming:** On first connection, detects your phone's model/marketing name, lets you confirm or edit it, and renames your Start Menu shortcuts and `scrcpy` window title accordingly.
+- **Structured Video/Audio Controls:** Configure Max Resolution (`-m`), Bitrate (`-b`), Max FPS (`--max-fps`), Video Codec (`h264`/`h265`/`av1`), Video/Audio Buffers, or restore **Defaults** in one click.
+- **One-Click Wireless Toggle:** Switch cleanly between **Disconnect & Disable Wireless** (`adb usb`) and **Connect Wireless**.
+
+---
+
+## System Tray Monitor (`--tray`)
+
+Runs quietly in the Windows system tray and updates in real time:
+
+| Indicator | State |
+| :--- | :--- |
+| **Green** | Connected wirelessly (`IP:5555`) |
+| **Blue** | Connected via USB cable |
+| **Gray** | Disconnected |
+
+- **Double-click** the tray icon to launch `scrcpy` (or open the USB prompt if disconnected).
+- **Right-click** for `Status`, `Auto-connect on USB plug`, `Launch scrcpy`, `Open Settings`, and `Exit`.
+
+---
 
 ## Prerequisites & Device Notes
 
 - **Windows 10 / 11** (.NET Framework 4.x is built into Windows — no extra SDK required)
-- **USB Debugging** enabled on your Android phone:
+- **USB Debugging** enabled on your Android phone:  
   `Settings → About phone → tap Build number 7 times` → `Settings → System → Developer options → USB debugging`
 - **Xiaomi / HyperOS / MIUI:** Also enable **USB debugging (Security settings)** in Developer options to allow touch/keyboard control from PC.
 - **Huawei / Oppo / Vivo / ColorOS:** If the phone isn't detected when plugged in, switch the USB mode from *Charging only* to **File Transfer (MTP)** or **PTP**.
 
-## Usage
-
-1. Open **scrcpy Wireless** from the Start Menu.
-2. If your phone isn't reachable wirelessly yet, the window will ask you to plug in a USB cable.
-3. Plug in the cable (and tap **Allow USB debugging** on your phone if prompted).
-4. Wait a few seconds—wireless ADB (`5555`) will be enabled, `phone-config.ini` will be saved, and `scrcpy` will launch wirelessly. You can now unplug the cable.
-5. Next time you launch **scrcpy Wireless**, it will connect wirelessly right away until your phone is rebooted.
+---
 
 ## Manual Install
 
-If you prefer to set it up manually:
 1. Download the latest Windows `.zip` from [scrcpy releases](https://github.com/Genymobile/scrcpy/releases) and extract it to a folder.
 2. Copy `ScrcpyLauncher.cs`, `build.ps1`, and `nothing-phone-1.ico` into that folder.
 3. Run `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
-4. Run `ScrcpyLauncher.exe` (or `ScrcpyLauncher.exe --ui` for settings).
+4. Run `ScrcpyLauncher.exe` (or `--ui` for settings, `--tray` for tray monitor).

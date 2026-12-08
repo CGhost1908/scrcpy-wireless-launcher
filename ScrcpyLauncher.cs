@@ -1041,6 +1041,7 @@ namespace ScrcpyWirelessLauncher
             _chkAutoUsb = new CheckBox
             {
                 Text = "Auto-enable wireless (5555) & launch when USB is plugged in",
+                UseMnemonic = false,
                 Checked = autoWatchUsb,
                 Location = new Point(0, 318),
                 AutoSize = true,
@@ -1347,6 +1348,7 @@ namespace ScrcpyWirelessLauncher
             var btn = new Button
             {
                 Text = text,
+                UseMnemonic = false,
                 Location = new Point(x, y),
                 Size = new Size(w, h),
                 FlatStyle = FlatStyle.Flat,
