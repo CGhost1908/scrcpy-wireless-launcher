@@ -544,10 +544,12 @@ namespace ScrcpyWirelessLauncher
         private readonly string _configPath;
         private readonly NotifyIcon _notifyIcon;
         private readonly ToolStripMenuItem _statusItem;
+        private readonly ToolStripMenuItem _autoUsbItem;
         private readonly Timer _pollTimer;
         private IntPtr _currentIconHandle = IntPtr.Zero;
         private bool _polling;
         private string _lastState = "";
+        private string _handledUsbSerial = null;
         private MainForm _openForm;
 
         private static readonly Color GreenColor = Color.FromArgb(34, 197, 94);
@@ -561,12 +563,14 @@ namespace ScrcpyWirelessLauncher
             _configPath = configPath;
 
             _statusItem = new ToolStripMenuItem("Status: Checking...") { Enabled = false };
+            _autoUsbItem = new ToolStripMenuItem("Auto-connect on USB plug") { Checked = true, CheckOnClick = true };
             var launchItem = new ToolStripMenuItem("Launch scrcpy", null, (s, e) => LaunchOrOpenPrompt());
             var settingsItem = new ToolStripMenuItem("Open Settings", null, (s, e) => OpenForm(true));
             var exitItem = new ToolStripMenuItem("Exit", null, (s, e) => ExitTray());
 
             var menu = new ContextMenuStrip();
             menu.Items.Add(_statusItem);
+            menu.Items.Add(_autoUsbItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(launchItem);
             menu.Items.Add(settingsItem);
@@ -652,11 +656,36 @@ namespace ScrcpyWirelessLauncher
                 });
 
                 if (result.Item1 == "wireless")
+                {
                     SetTrayVisual(GreenColor, "Wireless (" + result.Item2 + ")", "w:" + result.Item2);
+                }
                 else if (result.Item1 == "usb")
-                    SetTrayVisual(BlueColor, "USB (" + result.Item2 + ")", "u:" + result.Item2);
+                {
+                    string usb = result.Item2;
+                    SetTrayVisual(BlueColor, "USB (" + usb + ")", "u:" + usb);
+
+                    if (_autoUsbItem.Checked && _handledUsbSerial != usb && (_openForm == null || _openForm.IsDisposed))
+                    {
+                        _handledUsbSerial = usb;
+                        string wirelessEp = await Task.Run(() => AdbHelper.EnableWirelessFromUsb(_adbPath, usb, cfg, _configPath));
+                        if (!string.IsNullOrEmpty(wirelessEp))
+                        {
+                            SetTrayVisual(GreenColor, "Wireless (" + wirelessEp + ")", "w:" + wirelessEp);
+                            AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, wirelessEp, cfg, _configPath, null);
+                            AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + wirelessEp + "\"", cfg);
+                        }
+                        else
+                        {
+                            AdbHelper.EnsureDeviceNameConfirmed(_baseDir, _adbPath, usb, cfg, _configPath, null);
+                            AdbHelper.LaunchScrcpy(_baseDir, "-s \"" + usb + "\"", cfg);
+                        }
+                    }
+                }
                 else
+                {
+                    _handledUsbSerial = null;
                     SetTrayVisual(GrayColor, "Disconnected", "off");
+                }
             }
             catch { }
             finally
