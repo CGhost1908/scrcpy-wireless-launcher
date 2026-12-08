@@ -102,3 +102,13 @@ Runs quietly in the Windows system tray and updates in real time:
 2. Copy `ScrcpyLauncher.cs`, `build.ps1`, and `nothing-phone-1.ico` into that folder.
 3. Run `powershell -ExecutionPolicy Bypass -File .\build.ps1`.
 4. Run `ScrcpyLauncher.exe` (or `--ui` for settings, `--tray` for tray monitor).
+
+---
+
+## Uninstall
+
+To completely remove the launcher, `scrcpy`, and all Start Menu / Startup shortcuts:
+
+```powershell
+irm https://raw.githubusercontent.com/CGhost1908/scrcpy-wireless-launcher/master/uninstall.ps1 | iex
+```
