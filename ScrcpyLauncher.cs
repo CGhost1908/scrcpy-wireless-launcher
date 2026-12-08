@@ -614,7 +614,7 @@ namespace ScrcpyWirelessLauncher
             _statusItem = new MenuItem("Status: Checking...") { Enabled = false };
             _autoUsbItem = new MenuItem("Auto-connect on USB plug") { Checked = true };
             _autoUsbItem.Click += (s, e) => _autoUsbItem.Checked = !_autoUsbItem.Checked;
-            var launchItem = new MenuItem("Launch scrcpy", (s, e) => LaunchOrOpenPrompt());
+            var launchItem = new MenuItem("Mirror Screen", (s, e) => LaunchOrOpenPrompt());
             var settingsItem = new MenuItem("Open Settings", (s, e) => OpenForm(true));
             var exitItem = new MenuItem("Exit", (s, e) => ExitTray());
 

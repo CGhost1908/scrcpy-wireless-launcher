@@ -82,7 +82,7 @@ Runs quietly in the Windows system tray and updates in real time:
 | **Gray** | Disconnected |
 
 - **Double-click** the tray icon to launch `scrcpy` (or open the USB prompt if disconnected).
-- **Right-click** for `Status`, `Auto-connect on USB plug`, `Launch scrcpy`, `Open Settings`, and `Exit`.
+- **Right-click** for `Status`, `Auto-connect on USB plug`, `Mirror Screen`, `Open Settings`, and `Exit`.
 
 ---
 
