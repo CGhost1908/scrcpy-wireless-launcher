@@ -542,6 +542,7 @@ namespace ScrcpyWirelessLauncher
         private readonly PhoneConfig _config;
 
         private DoubleBufferedPanel _heroPanel;
+        private Label _lblSub;
         private Label _lblHeroTitle;
         private Label _lblHeroDesc;
         private Label _lblStatus;
@@ -639,9 +640,9 @@ namespace ScrcpyWirelessLauncher
                 Size = new Size(8, 8),
                 BackColor = _nothingRed
             };
-            var lblSub = new Label
+            _lblSub = new Label
             {
-                Text = "Wireless connection unavailable",
+                Text = "Checking connection...",
                 Font = new Font("Segoe UI", 8.8f),
                 ForeColor = _mutedColor,
                 Location = new Point(24, 42),
@@ -816,7 +817,7 @@ namespace ScrcpyWirelessLauncher
 
             this.Controls.AddRange(new Control[]
             {
-                lblTitle, redBadge, lblSub,
+                lblTitle, redBadge, _lblSub,
                 _heroPanel,
                 _lblHeroTitle, _lblHeroDesc,
                 statusPanel,
@@ -837,6 +838,8 @@ namespace ScrcpyWirelessLauncher
             _usbPollTimer = new Timer { Interval = 1500 };
             _usbPollTimer.Tick += async (s, e) => await PollUsbAsync();
             _usbPollTimer.Start();
+
+            this.Shown += async (s, e) => await CheckLiveConnectionAsync();
 
             this.FormClosed += (s, e) =>
             {
@@ -1041,6 +1044,51 @@ namespace ScrcpyWirelessLauncher
             _config.Port = _txtPort.Text.Trim();
             _config.ScrcpyOpts = _txtOpts.Text.Trim();
             _config.Save(_configPath);
+        }
+
+        private async Task CheckLiveConnectionAsync()
+        {
+            if (_isBusy) return;
+            try
+            {
+                var state = await Task.Run(() =>
+                {
+                    int code;
+                    AdbHelper.RunProcess(_adbPath, "start-server", 2500, out code);
+                    string ep = _config.Endpoint;
+                    if (!string.IsNullOrWhiteSpace(_config.Ip) && AdbHelper.IsDeviceOnline(_adbPath, ep))
+                        return Tuple.Create("wireless", ep);
+                    string usb = AdbHelper.FindUsbDevice(_adbPath);
+                    if (!string.IsNullOrEmpty(usb))
+                        return Tuple.Create("usb", usb);
+                    return Tuple.Create("none", "");
+                });
+
+                if (_isBusy) return;
+
+                if (state.Item1 == "wireless")
+                {
+                    _lblSub.Text = "Connected wirelessly (" + state.Item2 + ")";
+                    _lblHeroTitle.Text = "Phone is Connected (Wireless)";
+                    _lblHeroDesc.Text = "Wireless ADB is active at " + state.Item2 + ".\r\nClick Connect below to launch scrcpy.";
+                    SetStatus("Connected wirelessly (" + state.Item2 + ")", Color.FromArgb(34, 197, 94));
+                }
+                else if (state.Item1 == "usb")
+                {
+                    _lblSub.Text = "Connected via USB (" + state.Item2 + ")";
+                    _lblHeroTitle.Text = "Phone is Connected (USB)";
+                    _lblHeroDesc.Text = "USB device detected.\r\nClick Open USB or Pin 5555 below.";
+                    SetStatus("Connected via USB (" + state.Item2 + ")", Color.FromArgb(34, 197, 94));
+                }
+                else
+                {
+                    _lblSub.Text = "Wireless connection unavailable";
+                    _lblHeroTitle.Text = "Connect your phone via USB cable";
+                    _lblHeroDesc.Text = "Wireless ADB (5555) will be enabled automatically.\r\nOnce mirroring starts, you can unplug the cable.";
+                    SetStatus("Waiting for USB cable...", Color.FromArgb(245, 158, 11));
+                }
+            }
+            catch { }
         }
 
         private async Task PollUsbAsync()
@@ -1310,7 +1358,9 @@ namespace ScrcpyWirelessLauncher
                         : "Switched to USB mode (" + target + "): " + usbOut;
                 });
 
+                _lblSub.Text = "Wireless connection unavailable";
                 _lblHeroTitle.Text = "Wireless Disabled";
+                _lblHeroDesc.Text = "Plug in a USB cable to re-enable wireless ADB (5555).";
                 SetStatus("Wireless disabled. Plug in USB to reconnect.", Color.FromArgb(245, 158, 11));
                 AppendLog(msg);
 
