@@ -20,17 +20,17 @@ Automatic USB-to-wireless (`tcpip 5555`) setup for **all Android devices**.
     <td align="center" width="33%">
       <strong>1. Waiting for USB</strong><br/>
       <sub>Prompts when wireless isn't reachable</sub><br/><br/>
-      <img src="docs/screenshots/usb-prompt.png" alt="Waiting for USB" width="260"/>
+      <img src="docs/screenshots/usb-prompt.png?v=2" alt="Waiting for USB" width="260"/>
     </td>
     <td align="center" width="33%">
       <strong>2. USB Connected</strong><br/>
       <sub>Auto-configures Wi-Fi IP &amp; port 5555</sub><br/><br/>
-      <img src="docs/screenshots/usb-connected.png" alt="USB Connected" width="260"/>
+      <img src="docs/screenshots/usb-connected.png?v=2" alt="USB Connected" width="260"/>
     </td>
     <td align="center" width="33%">
       <strong>3. Wireless Active</strong><br/>
       <sub>Unplug cable &amp; mirror wirelessly</sub><br/><br/>
-      <img src="docs/screenshots/wireless-connected.png" alt="Wireless Connected" width="260"/>
+      <img src="docs/screenshots/wireless-connected.png?v=2" alt="Wireless Connected" width="260"/>
     </td>
   </tr>
 </table>
@@ -39,7 +39,7 @@ Automatic USB-to-wireless (`tcpip 5555`) setup for **all Android devices**.
 <summary><strong>Expanded Settings View (click to preview)</strong></summary>
 <br/>
 <p align="center">
-  <img src="docs/screenshots/settings-view.png" alt="Settings View" width="340"/>
+  <img src="docs/screenshots/settings-view.png?v=2" alt="Settings View" width="340"/>
 </p>
 </details>
 
