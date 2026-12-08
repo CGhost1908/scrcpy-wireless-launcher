@@ -1008,7 +1008,14 @@ namespace ScrcpyWirelessLauncher
         [DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        private const uint GW_HWNDPREV = 3;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOACTIVATE = 0x0010;
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
@@ -1296,10 +1303,15 @@ namespace ScrcpyWirelessLauncher
             if (this.Left != targetX || this.Top != targetY)
                 this.Location = new Point(targetX, targetY);
 
-            IntPtr fg = GetForegroundWindow();
-            bool active = (fg == hwnd || fg == this.Handle);
-            if (this.TopMost != active)
-                this.TopMost = active;
+            IntPtr prev = GetWindow(hwnd, GW_HWNDPREV);
+            if (prev != this.Handle)
+            {
+                SetWindowPos(
+                    this.Handle,
+                    prev == IntPtr.Zero ? IntPtr.Zero : prev,
+                    0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
         }
 
         private async Task ExecuteActionAsync(string cmd)
