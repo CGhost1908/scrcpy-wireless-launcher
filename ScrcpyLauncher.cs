@@ -600,7 +600,6 @@ namespace ScrcpyWirelessLauncher
         private bool _polling;
         private string _lastState = "";
         private string _handledUsbSerial = null;
-        private MainForm _openForm;
 
         private static readonly Color GreenColor = Color.FromArgb(34, 197, 94);
         private static readonly Color BlueColor = Color.FromArgb(59, 130, 246);
@@ -745,7 +744,7 @@ namespace ScrcpyWirelessLauncher
                     string usb = result.Item2;
                     SetTrayVisual(BlueColor, "USB (" + usb + ")", "u:" + usb);
 
-                    if (_autoUsbItem.Checked && _handledUsbSerial != usb && (_openForm == null || _openForm.IsDisposed))
+                    if (_autoUsbItem.Checked && _handledUsbSerial != usb && Process.GetProcessesByName("ScrcpyLauncher").Length <= 1)
                     {
                         _handledUsbSerial = usb;
                         string wirelessEp = await Task.Run(() => AdbHelper.EnableWirelessFromUsb(_adbPath, usb, cfg, _configPath));
@@ -788,20 +787,19 @@ namespace ScrcpyWirelessLauncher
 
         private void OpenForm(bool expanded)
         {
-            if (_openForm != null && !_openForm.IsDisposed)
+            try
             {
-                _openForm.Activate();
-                return;
+                string exePath = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    Arguments = expanded ? "--ui" : "",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = _baseDir
+                });
             }
-            var cfg = PhoneConfig.Load(_configPath);
-            _openForm = new MainForm(
-                _baseDir,
-                cfg,
-                expanded ? "Settings mode. Plug in USB or edit connection details manually." : "Waiting for USB cable...",
-                !expanded,
-                expanded);
-            _openForm.FormClosed += async (s, e) => await PollStatusAsync();
-            _openForm.Show();
+            catch { }
         }
 
         private void ExitTray()
