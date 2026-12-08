@@ -958,7 +958,7 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
                 Tuple.Create("Screen Off", "Alt+O", "__KEY__:%o"),
                 Tuple.Create("Screen On", "Shift+O", "__KEY__:%+o"),
-                Tuple.Create("Rotate", "ADB", "__ROTATE__")
+                Tuple.Create("Rotate", "Alt+R", "__ROTATE__")
             };
 
             for (int idx = 0; idx < actions.Length; idx++)
