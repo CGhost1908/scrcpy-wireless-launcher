@@ -819,6 +819,117 @@ namespace ScrcpyWirelessLauncher
         }
     }
 
+    class ShortcutsForm : Form
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        public ShortcutsForm(string baseDir)
+        {
+            this.Text = "scrcpy Shortcuts";
+            this.ClientSize = new Size(390, 396);
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Color.FromArgb(16, 16, 18);
+            this.ForeColor = Color.FromArgb(244, 244, 245);
+            this.Font = new Font("Segoe UI", 9f);
+
+            string iconPath = Path.Combine(baseDir, "nothing-phone-1.ico");
+            if (File.Exists(iconPath))
+            {
+                try { this.Icon = new Icon(iconPath); } catch { }
+            }
+
+            var lblTitle = new Label
+            {
+                Text = "scrcpy Keyboard & Mouse Shortcuts",
+                Font = new Font("Segoe UI Semibold", 11f),
+                ForeColor = Color.FromArgb(244, 244, 245),
+                Location = new Point(20, 16),
+                AutoSize = true
+            };
+            this.Controls.Add(lblTitle);
+
+            string[,] items = new string[,]
+            {
+                { "Alt + F", "Toggle fullscreen" },
+                { "Alt + O", "Turn phone screen OFF (keep mirroring)" },
+                { "Alt + Shift + O", "Turn phone screen ON" },
+                { "Alt + P", "Power button" },
+                { "Alt + H / Mid-Click", "Home" },
+                { "Alt + B / Right-Click", "Back" },
+                { "Alt + S", "App switcher (Recents)" },
+                { "Alt + N", "Expand notifications" },
+                { "Alt + Up / Down", "Volume Up / Down" },
+                { "Alt + W", "Resize window to 1:1" },
+                { "Alt + G", "Remove black borders" },
+                { "Ctrl + C / V", "Copy / Paste with PC" }
+            };
+
+            int y = 50;
+            for (int i = 0; i < items.GetLength(0); i++)
+            {
+                var row = new Panel
+                {
+                    Location = new Point(20, y),
+                    Size = new Size(350, 24),
+                    BackColor = (i % 2 == 0) ? Color.FromArgb(24, 24, 28) : Color.FromArgb(19, 19, 23)
+                };
+                var lblKey = new Label
+                {
+                    Text = items[i, 0],
+                    Font = new Font("Consolas", 8.5f, FontStyle.Bold),
+                    ForeColor = Color.FromArgb(134, 239, 172),
+                    Location = new Point(8, 4),
+                    Size = new Size(145, 16)
+                };
+                var lblDesc = new Label
+                {
+                    Text = items[i, 1],
+                    Font = new Font("Segoe UI", 8.5f),
+                    ForeColor = Color.FromArgb(212, 212, 216),
+                    Location = new Point(156, 3),
+                    Size = new Size(190, 18)
+                };
+                row.Controls.Add(lblKey);
+                row.Controls.Add(lblDesc);
+                this.Controls.Add(row);
+                y += 25;
+            }
+
+            var btnClose = new Button
+            {
+                Text = "Close",
+                Location = new Point(270, 356),
+                Size = new Size(100, 28),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(42, 42, 48),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI Semibold", 8.8f),
+                DialogResult = DialogResult.OK,
+                Cursor = Cursors.Hand
+            };
+            btnClose.FlatAppearance.BorderSize = 1;
+            btnClose.FlatAppearance.BorderColor = Color.FromArgb(52, 52, 60);
+            this.Controls.Add(btnClose);
+            this.AcceptButton = btnClose;
+            this.CancelButton = btnClose;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = 1;
+                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+            }
+            catch { }
+        }
+    }
+
     class DoubleBufferedPanel : Panel
     {
         public DoubleBufferedPanel()
@@ -1009,12 +1120,13 @@ namespace ScrcpyWirelessLauncher
             statusPanel.Controls.Add(_statusDot);
             statusPanel.Controls.Add(_lblStatus);
 
-            // Toggle Advanced Button
+            // Toggle Advanced + Shortcuts Buttons
             _btnToggleAdvanced = new Button
             {
                 Text = startExpanded ? "Hide Manual Settings ▲" : "Manual IP / Port Settings ▾",
+                UseMnemonic = false,
                 Location = new Point(24, 404),
-                Size = new Size(372, 30),
+                Size = new Size(258, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = _bgColor,
                 ForeColor = _mutedColor,
@@ -1024,6 +1136,26 @@ namespace ScrcpyWirelessLauncher
             _btnToggleAdvanced.FlatAppearance.BorderSize = 0;
             _btnToggleAdvanced.FlatAppearance.MouseOverBackColor = _cardColor;
             _btnToggleAdvanced.Click += (s, e) => ToggleAdvanced();
+
+            var btnShortcuts = new Button
+            {
+                Text = "Shortcuts ?",
+                UseMnemonic = false,
+                Location = new Point(288, 404),
+                Size = new Size(108, 30),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = _bgColor,
+                ForeColor = _mutedColor,
+                Font = new Font("Segoe UI", 8.8f),
+                Cursor = Cursors.Hand
+            };
+            btnShortcuts.FlatAppearance.BorderSize = 0;
+            btnShortcuts.FlatAppearance.MouseOverBackColor = _cardColor;
+            btnShortcuts.Click += (s, e) =>
+            {
+                using (var dlg = new ShortcutsForm(_baseDir))
+                    dlg.ShowDialog(this);
+            };
 
             // Advanced Panel (collapsed by default)
             _advancedPanel = new Panel
@@ -1187,7 +1319,7 @@ namespace ScrcpyWirelessLauncher
                 _heroPanel,
                 _lblHeroTitle, _lblHeroDesc,
                 statusPanel,
-                _btnToggleAdvanced,
+                _btnToggleAdvanced, btnShortcuts,
                 _advancedPanel
             });
 
