@@ -9,10 +9,14 @@ if (-not (Test-Path $csc)) {
     throw ".NET Framework C# compiler not found at $csc"
 }
 
+Get-Process ScrcpyLauncher, NothingPhoneLauncher, scrcpy, adb -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 300
+
 function Download-File([string]$url, [string]$outFile) {
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
         & curl.exe -fsSL --connect-timeout 15 --retry 2 $url -o $outFile
         if ($LASTEXITCODE -eq 0 -and (Test-Path $outFile)) { return }
+        throw "Download failed (curl exit code $LASTEXITCODE): $url"
     }
     Invoke-WebRequest -Uri $url -OutFile $outFile -UseBasicParsing
 }
