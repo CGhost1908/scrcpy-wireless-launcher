@@ -270,6 +270,44 @@ namespace ScrcpyWirelessLauncher
             return code == 0 && output.IndexOf("device", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        public static string FindAnyConnectedWireless(string adbPath, string preferredEndpoint)
+        {
+            int code;
+            string output = RunProcess(adbPath, "devices", 2000, out code);
+            if (code == 0 && !string.IsNullOrEmpty(output))
+            {
+                foreach (var rawLine in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var line = rawLine.Trim();
+                    if (line.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase)) continue;
+                    var parts = Regex.Split(line, @"\s+");
+                    if (parts.Length >= 2 && parts[1] == "device")
+                    {
+                        string serial = parts[0];
+                        if (!serial.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase) && serial.Contains(":"))
+                            return serial;
+                    }
+                }
+            }
+
+            string mdns = DiscoverMdnsEndpoint(adbPath);
+            if (!string.IsNullOrEmpty(mdns))
+            {
+                RunProcess(adbPath, "connect " + mdns, 2000, out code);
+                if (IsDeviceOnline(adbPath, mdns))
+                    return mdns;
+            }
+
+            if (!string.IsNullOrWhiteSpace(preferredEndpoint))
+            {
+                RunProcess(adbPath, "connect " + preferredEndpoint, 2000, out code);
+                if (IsDeviceOnline(adbPath, preferredEndpoint))
+                    return preferredEndpoint;
+            }
+
+            return null;
+        }
+
         public static string FindUsbDeviceByState(string adbPath, string targetState)
         {
             int code;
@@ -809,9 +847,9 @@ namespace ScrcpyWirelessLauncher
                 {
                     int code;
                     AdbHelper.RunProcess(_adbPath, "start-server", 2500, out code);
-                    string ep = cfg.Endpoint;
-                    if (!string.IsNullOrWhiteSpace(cfg.Ip) && AdbHelper.IsDeviceOnline(_adbPath, ep))
-                        return Tuple.Create("wireless", ep);
+                    string wireless = AdbHelper.FindAnyConnectedWireless(_adbPath, cfg.Endpoint);
+                    if (!string.IsNullOrEmpty(wireless))
+                        return Tuple.Create("wireless", wireless);
                     string usb = AdbHelper.FindUsbDevice(_adbPath);
                     if (!string.IsNullOrEmpty(usb))
                         return Tuple.Create("usb", usb);
@@ -2113,9 +2151,9 @@ namespace ScrcpyWirelessLauncher
                 {
                     int code;
                     AdbHelper.RunProcess(_adbPath, "start-server", 2500, out code);
-                    string ep = _config.Endpoint;
-                    if (!string.IsNullOrWhiteSpace(_config.Ip) && AdbHelper.IsDeviceOnline(_adbPath, ep))
-                        return Tuple.Create("wireless", ep);
+                    string wireless = AdbHelper.FindAnyConnectedWireless(_adbPath, _config.Endpoint);
+                    if (!string.IsNullOrEmpty(wireless))
+                        return Tuple.Create("wireless", wireless);
                     string usb = AdbHelper.FindUsbDevice(_adbPath);
                     if (!string.IsNullOrEmpty(usb))
                         return Tuple.Create("usb", usb);
