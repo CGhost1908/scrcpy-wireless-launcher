@@ -1468,6 +1468,7 @@ namespace ScrcpyWirelessLauncher
         private Button _btnPair;
         private Button _btnWirelessToggle;
         private Button _btnRenameDevice;
+        private Button _btnUninstall;
         private CheckBox _chkAutoUsb;
         private CheckBox _chkTrayEnabled;
 
@@ -1709,7 +1710,7 @@ namespace ScrcpyWirelessLauncher
                 AppendLog("Saved: " + _config.Endpoint);
             };
 
-            _btnWirelessToggle = MakeButton("Connect Wireless", 0, 282, 246, 30, false);
+            _btnWirelessToggle = MakeButton("Connect Wireless", 0, 282, 196, 30, false);
             _btnWirelessToggle.ForeColor = Color.FromArgb(134, 239, 172);
             _btnWirelessToggle.Click += async (s, e) =>
             {
@@ -1719,8 +1720,12 @@ namespace ScrcpyWirelessLauncher
                     await ConnectWirelessAsync();
             };
 
-            _btnRenameDevice = MakeButton("Rename Device", 252, 282, 120, 30, false);
+            _btnRenameDevice = MakeButton("Rename", 202, 282, 94, 30, false);
             _btnRenameDevice.Click += (s, e) => RenameDeviceManual();
+
+            _btnUninstall = MakeButton("Uninstall", 302, 282, 70, 30, false);
+            _btnUninstall.ForeColor = Color.FromArgb(252, 165, 165);
+            _btnUninstall.Click += (s, e) => UninstallApp();
 
             _chkAutoUsb = new CheckBox
             {
@@ -1778,7 +1783,7 @@ namespace ScrcpyWirelessLauncher
                 lblCodec, _cmbCodec, lblVBuf, _txtVideoBuf, lblABuf, _txtAudioBuf,
                 pairBox,
                 _btnConnect, _btnPin5555, _btnUsb, _btnDefaults, _btnSave,
-                _btnWirelessToggle, _btnRenameDevice,
+                _btnWirelessToggle, _btnRenameDevice, _btnUninstall,
                 _chkAutoUsb, _chkTrayEnabled, _txtLog
             });
 
@@ -2097,6 +2102,64 @@ namespace ScrcpyWirelessLauncher
             _btnPair.Enabled = !busy;
             _btnWirelessToggle.Enabled = !busy;
             _btnRenameDevice.Enabled = !busy;
+            _btnUninstall.Enabled = !busy;
+        }
+
+        private void UninstallApp()
+        {
+            var dr = MessageBox.Show(
+                this,
+                "Remove scrcpy Wireless Launcher, scrcpy, and all Start Menu shortcuts?",
+                "Uninstall",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (dr != DialogResult.Yes) return;
+
+            Program.StopTrayRunning();
+            foreach (var name in new[] { "scrcpy", "adb" })
+            {
+                foreach (var p in Process.GetProcessesByName(name))
+                {
+                    try { p.Kill(); } catch { }
+                }
+            }
+
+            try
+            {
+                string smDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    @"Microsoft\Windows\Start Menu\Programs");
+                if (Directory.Exists(smDir))
+                {
+                    foreach (var f in Directory.GetFiles(smDir, "*.lnk", SearchOption.AllDirectories))
+                    {
+                        string fn = Path.GetFileName(f);
+                        if (fn.IndexOf("scrcpy", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            fn.IndexOf("Nothing Phone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            (!string.IsNullOrWhiteSpace(_config.DeviceName) && fn.IndexOf(_config.DeviceName, StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            try { File.Delete(f); } catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string dir = _baseDir.TrimEnd('\\');
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"" + dir + "\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = Path.GetTempPath()
+                });
+            }
+            catch { }
+
+            Application.Exit();
         }
 
         private void SetWirelessToggleState(bool connected)
