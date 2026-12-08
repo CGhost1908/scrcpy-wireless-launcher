@@ -876,7 +876,7 @@ namespace ScrcpyWirelessLauncher
         private bool _expanded = true;
 
         private const int ExpandedWidth = 188;
-        private const int ExpandedHeight = 368;
+        private const int ExpandedHeight = 464;
         private const int CollapsedWidth = 34;
         private const int CollapsedHeight = 34;
 
@@ -950,7 +950,10 @@ namespace ScrcpyWirelessLauncher
                 Tuple.Create("Vol -", "Alt+↓", "input keyevent 25"),
                 Tuple.Create("Sleep", "Alt+O", "input keyevent 223"),
                 Tuple.Create("Wake", "Shift+Alt+O", "input keyevent 224"),
-                Tuple.Create("Fullscreen", "Alt+F", "__FULLSCREEN__")
+                Tuple.Create("Fullscreen", "Alt+F", "__KEY__:%f"),
+                Tuple.Create("Rotate", "Alt+R", "__KEY__:%r"),
+                Tuple.Create("Fit 1:1", "Alt+W", "__KEY__:%w"),
+                Tuple.Create("No Borders", "Alt+G", "__KEY__:%g")
             };
 
             int y = 34;
@@ -1078,6 +1081,19 @@ namespace ScrcpyWirelessLauncher
                         g.DrawLines(pen, new[] { new Point(x + 1, y + 8), new Point(x + 1, y + 11), new Point(x + 4, y + 11) });
                         g.DrawLines(pen, new[] { new Point(x + 8, y + 11), new Point(x + 11, y + 11), new Point(x + 11, y + 8) });
                         break;
+                    case 10: // Rotate
+                        g.DrawArc(pen, x + 1, y + 1, 10, 10, 20, 270);
+                        g.DrawLines(pen, new[] { new Point(x + 7, y + 1), new Point(x + 10, y + 2), new Point(x + 8, y + 5) });
+                        break;
+                    case 11: // Fit 1:1
+                        g.DrawRectangle(pen, x + 2, y + 2, 8, 8);
+                        g.DrawLine(pen, x + 4, y + 6, x + 8, y + 6);
+                        break;
+                    case 12: // No Borders
+                        g.DrawRectangle(pen, x + 1, y + 3, 10, 6);
+                        g.DrawLine(pen, x + 1, y + 1, x + 11, y + 1);
+                        g.DrawLine(pen, x + 1, y + 11, x + 11, y + 11);
+                        break;
                 }
             }
         }
@@ -1142,13 +1158,14 @@ namespace ScrcpyWirelessLauncher
         private async Task ExecuteActionAsync(string cmd)
         {
             IntPtr hwnd = GetScrcpyHandle();
-            if (cmd == "__FULLSCREEN__")
+            if (cmd.StartsWith("__KEY__:"))
             {
+                string keys = cmd.Substring("__KEY__:".Length);
                 if (hwnd != IntPtr.Zero)
                 {
                     SetForegroundWindow(hwnd);
                     await Task.Delay(60);
-                    SendKeys.SendWait("%f");
+                    SendKeys.SendWait(keys);
                 }
                 return;
             }
